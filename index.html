@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiniLikha | Login</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="i-back" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></symbol>
+  </svg>
+
+  <main class="page">
+    <div class="wrapper">
+      <div class="card">
+        <div class="brand" id="brand">
+          <img class="logo" src="assets/logo.png" alt="MiniLikha">
+          <p class="tagline">Crochet Products</p>
+        </div>
+
+        <form id="step-login" class="stack-4">
+          <div>
+            <label class="label" for="email">Email Address</label>
+            <div class="field">
+              <svg class="field-icon" fill="none" stroke="currentColor"><use href="#i-mail"/></svg>
+              <input class="input has-icon" id="email" type="email" required>
+            </div>
+          </div>
+          <div>
+            <label class="label" for="password">Password</label>
+            <div class="field">
+              <svg class="field-icon" fill="none" stroke="currentColor"><use href="#i-lock"/></svg>
+              <input class="input has-icon has-toggle" id="password" type="password" required>
+              <button type="button" class="toggle" aria-label="Show password"><svg fill="none" stroke="currentColor"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <p class="error" id="login-error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary" id="login-submit">Sign In</button>
+          <button type="button" class="link" id="forgot">Forgot Password?</button>
+        </form>
+
+        <section id="step-questions" hidden>
+          <button type="button" class="back" data-back="login"><svg fill="none" stroke="currentColor"><use href="#i-back"/></svg>Back</button>
+          <div class="heading">
+            <p class="title">Answer security questions</p>
+            <p class="subtitle">Answer all five questions to verify that this account belongs to you.</p>
+          </div>
+          <form id="questions-form" class="stack-35">
+            <div class="demo" id="demo">Demo answers: <span id="demo-answers"></span></div>
+            <p class="error" id="questions-error" hidden></p>
+            <button type="submit" class="btn btn-primary" id="verify" disabled>Verify Answers</button>
+          </form>
+        </section>
+
+        <section id="step-choice" class="choice" hidden>
+          <span class="badge"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg></span>
+          <p class="title">Identity verified</p>
+          <p class="subtitle">Your account has been verified. You may update your password or continue to MiniLikha.</p>
+          <div class="stack-3">
+            <button type="button" class="btn btn-primary" id="to-password">Change Password</button>
+            <button type="button" class="btn btn-outline" id="to-dashboard">Proceed to Dashboard</button>
+          </div>
+        </section>
+
+        <section id="step-password" hidden>
+          <button type="button" class="back" data-back="choice"><svg fill="none" stroke="currentColor"><use href="#i-back"/></svg>Back</button>
+          <div class="heading">
+            <p class="title">Create a new password</p>
+            <p class="subtitle">Choose a strong password that you have not used before.</p>
+          </div>
+          <form id="password-form" class="stack-4">
+            <div>
+              <label class="label" for="new-password">New Password</label>
+              <div class="field">
+                <svg class="field-icon" fill="none" stroke="currentColor"><use href="#i-lock"/></svg>
+                <input class="input has-icon has-toggle" id="new-password" type="password" required>
+                <button type="button" class="toggle" aria-label="Show password"><svg fill="none" stroke="currentColor"><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+            <div class="rules">
+              <p>Your password must have:</p>
+              <ul id="rules" class="stack-15"></ul>
+            </div>
+            <div>
+              <label class="label" for="confirm-password">Confirm New Password</label>
+              <div class="field">
+                <svg class="field-icon" fill="none" stroke="currentColor"><use href="#i-lock"/></svg>
+                <input class="input has-icon has-toggle" id="confirm-password" type="password" required>
+                <button type="button" class="toggle" aria-label="Show password"><svg fill="none" stroke="currentColor"><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+            <p class="error" id="password-error" hidden></p>
+            <button type="submit" class="btn btn-primary" id="save" disabled>Save Password &amp; Continue</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="script.js"></script>
+</body>
+</html>

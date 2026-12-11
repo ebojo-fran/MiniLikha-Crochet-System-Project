@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Transactions</title>
+  <link rel="stylesheet" href="Transactions.css" />
+  <script type="module" src="Transactions.js" defer></script>
+</head>
+<body data-page="transactions">
+  <main id="main" class="page">
+    <header class="page-header">
+      <h1 class="page-title">Transactions</h1>
+      <p class="page-subtitle">Customer purchase history</p>
+    </header>
+
+    <section class="table-card">
+      <div class="toolbar">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab is-active" role="tab" data-section="transactions" aria-selected="true">Transactions</button>
+          <button type="button" class="tab" role="tab" data-section="materials" aria-selected="false">Materials Required</button>
+        </div>
+
+        <section class="filters" aria-label="Filters">
+          <select id="typeFilter" class="input select" aria-label="Filter by product type">
+            <option value="All">All Product Types</option>
+            <!-- Product types are loaded from the database -->
+          </select>
+
+          <div class="date-wrap">
+            <svg class="date-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <input type="date" id="dateFilter" class="input date-input" aria-label="Filter by date" />
+          </div>
+
+          <button type="button" id="clearDate" class="link-btn" hidden>Clear date</button>
+        </section>
+      </div>
+
+      <table class="sales-table">
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <p id="tableMessage" class="table-message">Loading transactions…</p>
+    </section>
+  </main>
+
+  <!-- Transaction details modal -->
+  <dialog id="transactionModal" class="modal modal-lg" aria-labelledby="modalTitle">
+    <div class="modal-header">
+      <h2 id="modalTitle" class="modal-title">Transaction Details</h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="summary-grid">
+        <div>
+          <p class="summary-label">Transaction ID</p>
+          <p id="modalTxnCode" class="summary-value mono"></p>
+        </div>
+        <div>
+          <p class="summary-label">Customer</p>
+          <p id="modalCustomer" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Date</p>
+          <p id="modalDate" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Order Status</p>
+          <p id="modalStatus" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Payment Method</p>
+          <p id="modalPaymentMethod" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Total Amount</p>
+          <p id="modalTotalAmount" class="summary-value accent"></p>
+        </div>
+        <div>
+          <p class="summary-label">Payment Amount</p>
+          <p id="modalPaymentAmount" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Delivery Date</p>
+          <p id="modalDeliveryDate" class="summary-value"></p>
+        </div>
+        <div class="summary-span">
+          <p class="summary-label">Delivery Address</p>
+          <p id="modalAddress" class="summary-value"></p>
+        </div>
+      </div>
+
+      <div class="details-section">
+        <div class="details-section-header">
+          <h3 class="details-heading">Order Items</h3>
+          <span id="modalItemCount" class="details-count"></span>
+        </div>
+        <div class="bordered table-scroll">
+          <table class="details-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Variation</th>
+                <th class="num">Qty</th>
+                <th class="num">Unit Price</th>
+                <th class="num">Subtotal</th>
+                <th>Notes / Options</th>
+              </tr>
+            </thead>
+            <tbody id="modalDetailRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <script src="../Navigation/Navigation.js"></script>
+</body>
+</html>

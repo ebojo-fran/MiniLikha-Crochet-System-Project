@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Staff Management</title>
+  <link rel="stylesheet" href="StaffManagement.css" />
+  <script type="module" src="StaffManagement.js" defer></script>
+</head>
+<body data-page="staff-management">
+  <main id="main" class="page">
+    <!-- Header -->
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Staff Management</h1>
+        <p class="page-subtitle">Manage staff members and permissions</p>
+      </div>
+      <div class="header-actions">
+        <select id="positionFilter" class="input select" aria-label="Filter by position">
+          <option value="All">All Positions</option>
+          <!-- Populated from the database -->
+        </select>
+        <button id="addStaffBtn" type="button" class="btn btn-primary">
+          <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+          </svg>
+          Add Staff
+        </button>
+      </div>
+    </header>
+
+    <!-- Staff table -->
+    <section class="table-card">
+      <table class="staff-table">
+        <thead>
+          <tr>
+            <th>Staff Code</th>
+            <th>Staff Name</th>
+            <th>Position</th>
+            <th>Contact Number</th>
+            <th>Email</th>
+            <th>Address</th>
+            <th class="text-center">Status</th>
+            <th>Last Login</th>
+            <th class="text-center">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="staffTableBody">
+          <!-- Rows are rendered from the database by staff-management.js -->
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <!-- Add / Edit modal -->
+  <div id="staffModal" class="modal-backdrop" hidden>
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <h2 id="modalTitle" class="modal-title">Add Staff</h2>
+        <button type="button" class="modal-close" data-close aria-label="Close">
+          <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="staffForm" class="modal-body" novalidate>
+        <div class="grid-2">
+          <div class="field">
+            <label for="fieldId" class="label">Staff Code</label>
+            <input id="fieldId" name="id" class="input" placeholder="STF-006" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="fieldName" class="label">Staff Name</label>
+            <input id="fieldName" name="name" class="input" placeholder="Full name" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="fieldContact" class="label">Contact Number</label>
+            <input id="fieldContact" name="contactNumber" type="tel" class="input" placeholder="+63 912 345 6789" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="fieldEmail" class="label">Email</label>
+            <input id="fieldEmail" name="email" type="email" class="input" placeholder="staff@minilikha.com" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="fieldPosition" class="label">Position</label>
+          <select id="fieldPosition" name="position" class="input select">
+            <!-- Populated from the database -->
+          </select>
+        </div>
+
+        <div>
+          <h3 class="section-heading">Address</h3>
+          <div class="grid-2">
+            <div class="field span-2">
+              <label for="fieldStreet" class="label">Street / House No.</label>
+              <input id="fieldStreet" name="street" class="input" placeholder="Unit, building, street" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="fieldRegion" class="label">Region</label>
+              <select id="fieldRegion" class="input select" disabled></select>
+            </div>
+            <div class="field">
+              <label for="fieldProvince" class="label">Province</label>
+              <select id="fieldProvince" class="input select" disabled></select>
+            </div>
+            <div class="field">
+              <label for="fieldCity" class="label">City / Municipality</label>
+              <select id="fieldCity" class="input select" disabled></select>
+            </div>
+            <div class="field">
+              <label for="fieldBarangay" class="label">Barangay</label>
+              <select id="fieldBarangay" class="input select" disabled></select>
+            </div>
+            <div class="field">
+              <label for="fieldPostal" class="label">Postal Code</label>
+              <input id="fieldPostal" name="postalCode" class="input" inputmode="numeric" maxlength="4" placeholder="6100" autocomplete="off" />
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="label label-spaced">Account Status</span>
+          <div class="status-options">
+            <label class="check">
+              <input type="checkbox" id="statusActive" data-status="Active" />
+              <span>Activate</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="statusInactive" data-status="Inactive" />
+              <span>Deactivate</span>
+            </label>
+          </div>
+        </div>
+
+        <p id="formError" class="form-error" role="alert" hidden></p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+          <button type="submit" id="saveBtn" class="btn btn-primary">Add Staff</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script src="../Navigation/Navigation.js"></script>
+</body>
+</html>

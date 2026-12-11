@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Settings</title>
+  <link rel="stylesheet" href="Settings.css" />
+  <script type="module" src="Settings.js"></script>
+</head>
+<body data-page="settings">
+  <main id="main">
+  <div class="page">
+    <div>
+      <h1 class="page__title">Settings</h1>
+      <p class="page__subtitle">Profile, system configuration, and login history</p>
+    </div>
+
+    <div class="grid">
+      <div class="col">
+        <!-- Profile card -->
+        <div class="card">
+          <div class="profile-head">
+            <div class="avatar" id="profile-avatar"></div>
+            <div>
+              <div class="profile-head__name" id="profile-name"></div>
+              <div class="profile-head__email" id="profile-email"></div>
+              <span class="badge" id="profile-role">Super Admin Console</span>
+            </div>
+          </div>
+
+          <h3 class="card__title card__title--md">Edit Profile Details</h3>
+          <div class="form">
+            <div class="form__row">
+              <div>
+                <label class="label" for="firstName">First Name</label>
+                <input class="input" id="firstName" />
+              </div>
+              <div>
+                <label class="label" for="lastName">Last Name</label>
+                <input class="input" id="lastName" />
+              </div>
+            </div>
+            <div>
+              <label class="label" for="email">Email Address</label>
+              <input class="input" id="email" />
+            </div>
+            <div class="form__password">
+              <label class="label label--lg">Change Account Password</label>
+              <div class="form__password-fields">
+                <input class="input" type="password" id="currentPassword" placeholder="Current Password" />
+                <input class="input" type="password" id="newPassword" placeholder="New Password" />
+              </div>
+            </div>
+            <p class="form__error" id="profile-error" role="alert" hidden></p>
+            <button class="btn" id="profile-save" type="button">Save Account Changes</button>
+          </div>
+        </div>
+
+        <!-- System settings card -->
+        <div class="card">
+          <h3 class="card__title card__title--lg">System Settings</h3>
+          <div class="sys">
+            <div class="row row--sm">
+              <div>
+                <div class="row__label">Default currency</div>
+                <div class="row__sub">Used for pricing and reporting</div>
+              </div>
+              <div class="pill">PHP</div>
+            </div>
+            <div class="row row--sm">
+              <div>
+                <div class="row__label">Date format</div>
+                <div class="row__sub">Display dates across the platform</div>
+              </div>
+              <div class="pill">DD / MM / YYYY</div>
+            </div>
+            <div class="row row--sm">
+              <div>
+                <div class="row__label">Timezone</div>
+                <div class="row__sub">Synchronizes timestamps</div>
+              </div>
+              <div class="pill">GMT+8 Manila</div>
+            </div>
+
+            <div class="section">
+              <div class="section__title">Notification Preferences</div>
+              <div class="row">
+                <div>
+                  <div class="row__label">Email notifications</div>
+                  <div class="row__sub">Receive important platform updates and alerts</div>
+                </div>
+                <button type="button" class="toggle is-on" aria-pressed="true" aria-label="Email notifications"></button>
+              </div>
+              <div class="row">
+                <div>
+                  <div class="row__label">Low stock alerts</div>
+                  <div class="row__sub">Notify when stock falls below threshold</div>
+                </div>
+                <button type="button" class="toggle is-on" aria-pressed="true" aria-label="Low stock alerts"></button>
+              </div>
+              <div class="row">
+                <div>
+                  <div class="row__label">Sales summary reports</div>
+                  <div class="row__sub">Send weekly summaries for craft product categories</div>
+                </div>
+                <button type="button" class="toggle" aria-pressed="false" aria-label="Sales summary reports"></button>
+              </div>
+            </div>
+
+            <div class="section">
+              <div class="section__title">Security</div>
+              <div class="row row--nb">
+                <div>
+                  <div class="row__label">Two-factor authentication</div>
+                  <div class="row__sub">Require a second verification step for console sign-in</div>
+                </div>
+                <button type="button" class="toggle is-on" aria-pressed="true" aria-label="Two-factor authentication"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col">
+        <!-- Security questions card -->
+        <div class="card">
+          <div class="sq-head">
+            <div>
+              <h3 class="card__title card__title--sm">Security Questions</h3>
+              <p class="sq-head__sub">Used to verify your identity during account recovery</p>
+            </div>
+            <button type="button" class="sq-all" id="sq-toggle-all">Show all</button>
+          </div>
+
+          <div class="sq-note">
+            <svg class="sq-note__icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0-1.105.895-2 2-2s2 .895 2 2-.895 2-2 2m-2-2c0-3.314 2.686-6 6-6m-6 6v2m0 4h.01M5.07 19H19a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10c0 .728.39 1.365.97 1.715" /></svg>
+            <p>Answers remain encrypted unless you choose to reveal them. Hide them again before leaving this page.</p>
+          </div>
+
+          <div class="sq-list" id="security-questions"></div>
+          <div class="sq-actions">
+            <button type="button" class="sq-add" id="sq-add">+ Add Question</button>
+          </div>
+          <p class="form__error" id="sq-error" role="alert" hidden></p>
+          <button class="btn sq-save" id="sq-save" type="button">Save Security Questions</button>
+        </div>
+
+        <!-- Login history card -->
+        <div class="card">
+          <h3 class="card__title card__title--sm">Login History</h3>
+          <p class="hist-sub" id="history-name"></p>
+          <p class="hist-email" id="history-email"></p>
+          <ul class="history" id="login-history"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  </main>
+  <script src="../Navigation/Navigation.js"></script>
+</body>
+</html>

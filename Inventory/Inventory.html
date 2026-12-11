@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory</title>
+  <link rel="stylesheet" href="Inventory.css">
+</head>
+<body data-page="inventory">
+  <main id="main" class="page">
+    <header>
+      <h1 class="page-title">Inventory</h1>
+      <p class="page-subtitle">Stock levels for finished goods and production materials</p>
+    </header>
+
+    <section class="card">
+      <div class="toolbar">
+        <div class="toolbar-top">
+          <div class="tabs" role="tablist">
+            <button class="tab is-active" role="tab" data-section="finished" aria-selected="true">Pre-Made Goods</button>
+            <button class="tab" role="tab" data-section="customized" aria-selected="false">Customized Goods</button>
+            <button class="tab" role="tab" data-section="materials" aria-selected="false">Raw Materials</button>
+            <button class="tab" role="tab" data-section="suppliers" aria-selected="false">Suppliers</button>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" class="btn btn-primary add-material-btn" id="addMaterialBtn" hidden>
+              Add New Raw Material
+            </button>
+            <button type="button" class="btn btn-primary add-material-btn" id="addSupplierBtn" hidden>
+              Add New Supplier
+            </button>
+          </div>
+        </div>
+        <div class="filters" id="inventoryFilters">
+          <select id="categoryFilter" class="select" aria-label="Filter by category">
+            <option value="All">All Categories</option>
+          </select>
+          <select id="materialNameFilter" class="select" aria-label="Filter by material name" hidden>
+            <option value="All">All Materials</option>
+          </select>
+          <select id="statusFilter" class="select" aria-label="Filter by stock status">
+            <option value="All">All Statuses</option>
+            <option value="In Stock">In Stock</option>
+            <option value="Low Stock">Low Stock</option>
+            <option value="Out of Stock">Out of Stock</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap" id="inventoryTableWrap">
+        <table class="table">
+          <thead id="inventoryHead">
+            <tr>
+              <th id="thId" class="text-left">SKU</th>
+              <th class="text-center">Image</th>
+              <th id="thName" class="text-left">Product</th>
+              <th class="text-left">Category</th>
+              <th class="text-left">Variations</th>
+              <th class="text-right">Stock</th>
+              <th class="text-center">Status</th>
+              <th class="text-center">Level</th>
+              <th class="text-center">Action</th>
+            </tr>
+          </thead>
+          <tbody id="inventoryBody"></tbody>
+        </table>
+      </div>
+
+      <div id="suppliersGrid" class="suppliers-grid" hidden></div>
+    </section>
+  </main>
+
+  <!-- Add raw material modal -->
+  <div id="addMaterialModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel add-material-panel" role="dialog" aria-modal="true" aria-labelledby="addMaterialTitle">
+      <div class="modal-head">
+        <h2 id="addMaterialTitle" class="modal-title">Add New Raw Material</h2>
+        <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="material-top-fields">
+          <div class="field material-image-field">
+            <label for="addMaterialImage">Material Image</label>
+            <input id="addMaterialImage" class="visually-hidden" type="file" accept="image/*">
+            <label class="material-upload-box" for="addMaterialImage">
+              <span id="addMaterialImagePlaceholder">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
+                <small>Upload</small>
+              </span>
+              <img id="addMaterialImagePreview" alt="" hidden>
+            </label>
+          </div>
+          <div class="material-side-fields">
+            <div class="field">
+              <label for="addMaterialSku">SKU</label>
+              <input id="addMaterialSku" class="input" type="text" maxlength="50" placeholder="MTL-001">
+            </div>
+            <div class="field">
+              <label for="addMaterialName">Material Name</label>
+              <input id="addMaterialName" class="input" type="text" maxlength="100" placeholder="Material name">
+            </div>
+            <div class="field">
+              <label for="addMaterialCategory">Category</label>
+              <select id="addMaterialCategory" class="select input">
+                <option value="" selected disabled>Select Category</option>
+              </select>
+              <button type="button" class="text-btn add-category-inline" id="addCategoryToggle">Add New Category</button>
+              <div class="inline-new-row" id="newCategoryRow" hidden>
+                <input id="newCategoryInput" class="input" type="text" maxlength="50" placeholder="New category name">
+                <button type="button" class="inline-add-btn" id="newCategoryAdd" aria-label="Add category">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="supplier-price-row" style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end;">
+          <div class="field">
+            <label for="addMaterialSupplier">Supplier</label>
+            <select id="addMaterialSupplier" class="select input">
+              <option value="" selected disabled>Select Supplier</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="addMaterialPrice">Price (₱)</label>
+            <input id="addMaterialPrice" class="input" type="number" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="addMaterialUnit">Unit</label>
+            <input id="addMaterialUnit" class="input" type="text" maxlength="20" placeholder="e.g. skein, pcs">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="variation-builder-head">
+            <label id="colorVariationsLabel">Color Variations</label>
+            <div class="variation-builder-controls">
+              <label class="select-all-colors" for="addMaterialSelectAllColors">
+                <input type="checkbox" id="addMaterialSelectAllColors">
+                <span>Select All</span>
+              </label>
+              <button type="button" class="text-btn" id="addColorToggle">Add New Color</button>
+            </div>
+          </div>
+          <div class="inline-new-row color-new-row" id="newColorRow" hidden>
+            <input id="newColorInput" class="input" type="text" maxlength="40" placeholder="New color name">
+            <button type="button" class="inline-add-btn" id="newColorAdd" aria-label="Add color">+</button>
+          </div>
+          <div id="colorCheckboxGrid" class="color-checkbox-grid" role="group" aria-labelledby="colorVariationsLabel"></div>
+          <div id="bulkColorBar" class="bulk-color-bar" hidden>
+            <span class="bulk-color-bar__label">Apply to all selected</span>
+            <input id="bulkColorQty" class="input bulk-color-input" type="number" min="0" step="1" placeholder="Quantity" aria-label="Quantity for all selected variations">
+            <input id="bulkColorReorder" class="input bulk-color-input" type="number" min="0" step="1" placeholder="Re-Order" aria-label="Re-order level for all selected variations">
+            <button type="button" id="bulkColorApply" class="btn btn-outline bulk-color-btn">Apply</button>
+          </div>
+          <div id="colorFieldsList" class="color-fields-list"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <p id="addMaterialError" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" data-close>Cancel</button>
+          <button type="button" id="addMaterialSave" class="btn btn-primary">Save Material</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit variation modal -->
+  <div id="editModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <div class="modal-head">
+        <h2 id="editTitle" class="modal-title"></h2>
+        <button class="modal-x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="editName">Variation</label>
+          <input id="editName" class="input" type="text">
+        </div>
+        <div class="field">
+          <label for="editStock">Stock</label>
+          <input id="editStock" class="input" type="number" min="0" step="1">
+        </div>
+        <p id="editError" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button class="btn btn-outline" data-close>Cancel</button>
+          <button id="editSave" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remove variation modal -->
+  <div id="removeModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="removeTitle">
+      <div class="modal-head">
+        <h2 id="removeTitle" class="modal-title">Remove Variation</h2>
+        <button class="modal-x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="removeText" class="remove-text"></p>
+        <p id="removeError" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button class="btn btn-outline" data-close>Cancel</button>
+          <button id="removeConfirm" class="btn btn-danger">Remove</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add supplier modal -->
+  <div id="addSupplierModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel add-supplier-panel" role="dialog" aria-modal="true" aria-labelledby="addSupplierTitle">
+      <div class="modal-head">
+        <h2 id="addSupplierTitle" class="modal-title">Add New Supplier</h2>
+        <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="supplier-grid">
+          <div class="field">
+            <label for="addSupplierCode">Supplier Code</label>
+            <input id="addSupplierCode" class="input" type="text" maxlength="50" placeholder="SUP-001">
+          </div>
+          <div class="field">
+            <label for="addSupplierName">Supplier Name</label>
+            <input id="addSupplierName" class="input" type="text" maxlength="120" placeholder="Supplier name">
+          </div>
+          <div class="field">
+            <label for="addSupplierContactPerson">Contact Person</label>
+            <input id="addSupplierContactPerson" class="input" type="text" maxlength="120" placeholder="Full name">
+          </div>
+          <div class="field">
+            <label for="addSupplierContactNumber">Contact Number</label>
+            <input id="addSupplierContactNumber" class="input" type="tel" maxlength="50" placeholder="09123456789">
+          </div>
+          <div class="field">
+            <label for="addSupplierEmail">Email</label>
+            <input id="addSupplierEmail" class="input" type="email" maxlength="120" placeholder="supplier@example.com">
+          </div>
+          <div class="field">
+            <label for="addSupplierWebsiteLink">Website Link</label>
+            <input id="addSupplierWebsiteLink" class="input" type="url" maxlength="255" placeholder="https://example.com">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="addSupplierAddress">Address</label>
+          <input id="addSupplierAddress" class="input" type="text" maxlength="255" placeholder="Street, City, Province">
+        </div>
+
+        <div class="supplier-grid supplier-grid--three">
+          <div class="field">
+            <label for="addSupplierMaterialFocus">Material Focus</label>
+            <input id="addSupplierMaterialFocus" class="input" type="text" maxlength="120" placeholder="e.g. Milk Cotton Yarn">
+          </div>
+          <div class="field">
+            <label for="addSupplierPaymentTerms">Payment Terms</label>
+            <input id="addSupplierPaymentTerms" class="input" type="text" maxlength="80" placeholder="e.g. Net 30, COD">
+          </div>
+          <div class="field">
+            <label for="addSupplierLeadTimeDays">Lead Time Days</label>
+            <input id="addSupplierLeadTimeDays" class="input" type="number" min="0" step="1" placeholder="e.g. 5">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="notes-label-row">
+            <label for="addSupplierNotes">Notes</label>
+            <button type="button" class="text-btn notes-bullet-btn" id="addSupplierBulletBtn">• Add bullet</button>
+          </div>
+          <textarea id="addSupplierNotes" class="input supplier-notes-input" rows="3" placeholder="Optional notes... (Ctrl+Enter for next line, start a line with - or • for bullets)"></textarea>
+          <small class="notes-hint">Press Ctrl+Enter for a new line. Start lines with - or • for bullet points.</small>
+        </div>
+
+        <p id="addSupplierError" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" data-close>Cancel</button>
+          <button type="button" id="addSupplierSave" class="btn btn-primary">Save Supplier</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kebab menu for Raw Materials rows -->
+  <div class="row-menu" id="materialRowMenu" role="menu" hidden>
+    <button type="button" role="menuitem" data-menu-action="edit-material">Edit Material Details</button>
+    <button type="button" role="menuitem" data-menu-action="edit-variation">Edit Variation Details</button>
+    <button type="button" role="menuitem" data-menu-action="delete-variation" class="danger">Delete</button>
+  </div>
+
+  <script src="../Navigation/Navigation.js"></script>
+  <script type="module" src="Inventory.js"></script>
+</body>
+</html>

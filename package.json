@@ -1,0 +1,12 @@
+{
+  "scripts": {
+    "dev": "vite --host 127.0.0.1"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "bcryptjs": "^3.0.3"
+  },
+  "devDependencies": {
+    "vite": "^6.4.1"
+  }
+}

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer Management</title>
+  <link rel="stylesheet" href="CustomerManagement.css">
+  <script type="module" src="CustomerManagement.js" defer></script>
+</head>
+<body data-page="customer-management">
+  <main id="main" class="page">
+    <div class="page-header">
+      <h1 class="page-title">Customer Management</h1>
+      <p class="page-subtitle">Customer directory and purchase overview</p>
+    </div>
+
+    <div class="card table-scroll">
+      <table class="data-table customers-table">
+        <thead>
+          <tr>
+            <th class="text-left">Customer Code</th>
+            <th class="text-left">Name</th>
+            <th class="text-left">Address</th>
+            <th class="text-left">Email</th>
+            <th class="text-left">Contact Number</th>
+            <th class="text-right">Total Orders</th>
+            <th class="text-right">Total Spent</th>
+            <th class="text-right">Last Order</th>
+            <th class="text-center">Details</th>
+          </tr>
+        </thead>
+        <!-- Rows are rendered by customers.js from the database -->
+        <tbody id="customer-rows">
+          <tr class="state-row"><td colspan="9">Loading customers…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <!-- Order details modal -->
+  <dialog id="order-modal" class="modal modal-lg" aria-labelledby="order-modal-title">
+    <div class="modal-header">
+      <h2 id="order-modal-title" class="modal-title"></h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="summary-bar">
+        <div>
+          <p class="summary-label">Customer Code</p>
+          <p id="modal-customer-id" class="summary-value"></p>
+        </div>
+        <div class="text-right">
+          <p class="summary-label">Recorded transactions</p>
+          <p id="modal-transaction-count" class="summary-value accent"></p>
+        </div>
+      </div>
+
+      <div class="bordered table-scroll">
+        <table class="data-table orders-table">
+          <thead>
+            <tr>
+              <th class="text-left">Date</th>
+              <th class="text-left">Product</th>
+              <th class="text-left">Variation</th>
+              <th class="text-right">Quantity</th>
+              <th class="text-right">Amount</th>
+            </tr>
+          </thead>
+          <!-- Rows are rendered by customers.js from the database -->
+          <tbody id="order-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+  <script src="../Navigation/Navigation.js"></script>
+</body>
+</html>
