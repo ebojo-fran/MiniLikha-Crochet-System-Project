@@ -7,7 +7,7 @@ import { supabase } from "../lib/supabaseClient.js"
 const CONFIG = {
   lowStockThreshold: 10, // used only when an item has no reorder level of its own
   trailingMonths: 5,     // number of bars shown on each KPI card
-  startYear: 2024,       // fixed sales reporting window: 2024 – 2026
+  startYear: 2023,       // fixed sales reporting window: 2023 – 2026
   endYear: 2026,
   topN: 5,
   recentRows: 10,
@@ -29,7 +29,7 @@ const MONTHS_SHORT = MONTHS.map((m) => m.slice(0, 3))
 const CATEGORY_COLORS = [
   "#2563eb", "#16a34a", "#f59e0b", "#db2777", "#7c3aed", "#0891b2", "#94a3b8",
 ]
-const YEAR_COLORS = ["#f59e0b", "#16a34a", "#f0508c"] // 2024 → 2025 → 2026
+const YEAR_COLORS = ["#2563eb", "#f59e0b", "#16a34a", "#b42857"] // 2023 → 2024 → 2025 → 2026
 const CANCELLED = new Set(["cancelled", "canceled", "void"])
 const PENDING_STATUSES = new Set(["pending", "order placed", "processing"])
 const NO_FILTERS = { year: "", quarter: "", month: "", category: "", product: "", from: "", to: "" }
@@ -632,17 +632,32 @@ function readSidebarFilters() {
     Object.assign(state.filters, { from: "", to: "" })
     $("date-clear").hidden = true
   }
+  syncPickerViewToFilters()
   render()
+}
+
+function syncPickerViewToFilters() {
+  if (!picker) return
+  const y = Number(state.filters.year) || CONFIG.endYear
+  const m = state.filters.month
+    ? Number(state.filters.month) - 1
+    : state.filters.quarter
+      ? (Number(state.filters.quarter) - 1) * 3
+      : new Date().getMonth()
+  picker.jumpToDate(new Date(y, m, 1))
 }
 
 function initPicker() {
   picker = flatpickr("#date-range", {
     mode: "range",
-    showMonths: window.innerWidth > 700 ? 2 : 1,
+    showMonths: 1,
     dateFormat: "Y-m-d",
     altInput: true,
     altFormat: "M j, Y",
     locale: { rangeSeparator: " – " },
+    onOpen() {
+      if (!state.filters.from) syncPickerViewToFilters()
+    },
     onChange(dates) {
       if (dates.length === 1) return // wait for the end date
       const f = state.filters

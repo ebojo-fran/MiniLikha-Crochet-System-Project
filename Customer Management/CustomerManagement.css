@@ -160,6 +160,21 @@ p, h1, h2 { margin: 0; }
 .summary-value { font-size: 0.875rem; font-weight: 600; color: var(--gray-700); }
 .summary-value.accent { color: var(--blush-700); }
 
+.order-status-badge {
+  display: inline-block;
+  padding: 0.18rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.order-status-badge.status-delivered { background: #dcfce7; color: #15803d; }
+.order-status-badge.status-shipped   { background: #dbeafe; color: #1d4ed8; }
+.order-status-badge.status-processing { background: #f3e8ff; color: #7e22ce; }
+.order-status-badge.status-pending   { background: #fef3c7; color: #b45309; }
+.order-status-badge.status-cancelled { background: #fee2e2; color: #b91c1c; }
+.order-status-badge.status-neutral   { background: var(--gray-100); color: var(--gray-600); }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }

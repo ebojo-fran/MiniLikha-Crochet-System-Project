@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Settings</title>
   <link rel="stylesheet" href="Settings.css" />
+  <link rel="stylesheet" href="../lib/figmaTheme.css" />
   <script type="module" src="Settings.js"></script>
 </head>
 <body data-page="settings">
@@ -20,11 +21,16 @@
         <!-- Profile card -->
         <div class="card">
           <div class="profile-head">
-            <div class="avatar" id="profile-avatar"></div>
-            <div>
+            <label class="avatar avatar--upload" id="profile-avatar" for="profile-photo-input" title="Click to upload profile photo"></label>
+            <input type="file" id="profile-photo-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+            <div class="profile-head__info">
               <div class="profile-head__name" id="profile-name"></div>
               <div class="profile-head__email" id="profile-email"></div>
               <span class="badge" id="profile-role">Super Admin Console</span>
+              <div class="profile-photo-actions">
+                <label class="photo-btn photo-btn--upload" for="profile-photo-input" id="profile-photo-upload-label">Upload Photo</label>
+                <button type="button" class="photo-btn photo-btn--remove" id="profile-photo-remove" hidden>Remove</button>
+              </div>
             </div>
           </div>
 

@@ -195,6 +195,7 @@ async function loadCustomers() {
     const { data, error } = await supabase
       .from(CUSTOMER_TABLE)
       .select(CUSTOMER_COLUMNS)
+      .order('last_order', { ascending: false, nullsFirst: false })
       .order('customer_id', { ascending: true });
 
     if (error) throw error;
@@ -208,11 +209,23 @@ async function loadCustomers() {
 }
 
 /* ---------- Order details modal ---------- */
+function renderStatusBadge(status) {
+  const label = String(status || '').trim() || '—';
+  const key = label.toLowerCase();
+  let variant = 'neutral';
+  if (key === 'delivered' || key === 'completed') variant = 'delivered';
+  else if (key === 'shipped') variant = 'shipped';
+  else if (key === 'processing' || key === 'preparing') variant = 'processing';
+  else if (key === 'pending') variant = 'pending';
+  else if (key === 'cancelled' || key === 'canceled') variant = 'cancelled';
+  return el('span', `order-status-badge status-${variant}`, label);
+}
+
 function renderOrders(orders) {
   modalTxCount.textContent = orders.length;
 
   if (orders.length === 0) {
-    stateRow(orderRows, 5, 'No transaction details found');
+    stateRow(orderRows, 6, 'No transaction details found');
     return;
   }
 
@@ -229,6 +242,7 @@ function renderOrders(orders) {
           td('cell-variation', item.variation ?? '—'),
           td('text-right cell-num', item.quantity === '' || item.quantity == null ? '—' : item.quantity),
           td('text-right cell-amount', item.amount == null ? '—' : peso(item.amount)),
+          td('text-center', renderStatusBadge(order.status)),
         );
         fragment.append(row);
       });
@@ -244,26 +258,69 @@ async function openCustomer(customer) {
   modalTitle.textContent = `${customer.name} · Order Details`;
   modalCustomerId.textContent = customer.code || customer.id;
   modalTxCount.textContent = '…';
-  stateRow(orderRows, 5, 'Loading transactions…');
+  stateRow(orderRows, 6, 'Loading transactions…');
   modal.showModal();
 
   try {
-    const { data, error } = await supabase
-      .from(CUSTOMER_TABLE)
-      .select('order_details')
+    const { data: txRows, error: txError } = await supabase
+      .from('transactions')
+      .select('transaction_id, txn_code, created_at, total_amount, order_status')
       .eq('customer_id', customer.id)
-      .abortSignal(detailsController.signal)
-      .maybeSingle();
+      .order('created_at', { ascending: false })
+      .abortSignal(detailsController.signal);
 
-    if (error) throw error;
+    if (txError) throw txError;
 
-    const orders = parseOrderDetails(data?.order_details ?? customer.orderDetails);
+    if (Array.isArray(txRows) && txRows.length > 0) {
+      const txIds = txRows.map(t => t.transaction_id);
+      const { data: detailRows, error: detError } = await supabase
+        .from('transaction_details')
+        .select('detail_id, transaction_id, product_id, product_name, variation_name, quantity, unit_price, subtotal')
+        .in('transaction_id', txIds)
+        .order('detail_id', { ascending: true })
+        .abortSignal(detailsController.signal);
+
+      if (detError) throw detError;
+
+      const detailsByTxId = new Map();
+      (detailRows ?? []).forEach(d => {
+        if (!detailsByTxId.has(d.transaction_id)) detailsByTxId.set(d.transaction_id, []);
+        detailsByTxId.get(d.transaction_id).push(d);
+      });
+
+      const orders = txRows.map(tx => {
+        const items = (detailsByTxId.get(tx.transaction_id) ?? []).map(d => {
+          const qty = Number(d.quantity ?? 0);
+          const unitPrice = Number(d.unit_price ?? 0);
+          const lineAmount = Number(d.subtotal) > 0 ? Number(d.subtotal) : qty * unitPrice;
+          return {
+            product: d.product_name || (d.product_id != null ? `Product #${d.product_id}` : '—'),
+            variation: d.variation_name || '—',
+            quantity: qty,
+            amount: lineAmount,
+          };
+        });
+        return {
+          id: tx.txn_code || `#${tx.transaction_id}`,
+          date: tx.created_at ?? '',
+          status: tx.order_status || 'Pending',
+          items: items.length > 0
+            ? items
+            : [{ product: tx.txn_code || `Order #${tx.transaction_id}`, variation: '—', quantity: 1, amount: Number(tx.total_amount ?? 0) }],
+        };
+      });
+
+      renderOrders(orders);
+      return;
+    }
+
+    const orders = parseOrderDetails(customer.orderDetails);
     renderOrders(orders);
   } catch (error) {
     if (error.name === 'AbortError' || detailsController.signal.aborted) return;
     console.error('Failed to load customer order details from Supabase:', error);
     modalTxCount.textContent = '—';
-    stateRow(orderRows, 5, 'Transactions could not be loaded. Close this window and try again.', true);
+    stateRow(orderRows, 6, 'Transactions could not be loaded. Close this window and try again.', true);
   }
 }
 

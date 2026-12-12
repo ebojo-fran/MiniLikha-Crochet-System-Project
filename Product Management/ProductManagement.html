@@ -20,6 +20,7 @@
 
         <!-- Custom CSS -->
         <link rel="stylesheet" href="ProductManagement.css">
+        <link rel="stylesheet" href="../lib/figmaTheme.css">
     </head>
 
     <body data-page="product-management">
@@ -99,146 +100,185 @@
 
                         <!-- ===== PRODUCT TAB ===== -->
                         <div class="tab-pane fade show active" id="product-pane" role="tabpanel">
+                            <div class="dialog-split">
+                                <!-- Left side: Product Details -->
+                                <div class="dialog-split__left">
+                                    <!-- Image on the left, SKU / Name / Category on the right -->
+                                    <div class="product-top">
 
-                            <!-- Image on the left, SKU / Name / Category on the right -->
-                            <div class="product-top">
-
-                                <div class="product-image">
-                                    <label class="form-label" for="product-image-input">Product Image</label>
-                                    <input type="file" class="visually-hidden" id="product-image-input" name="image"
-                                           accept="image/png,image/jpeg,image/webp,image/gif">
-                                    <label class="upload-box" for="product-image-input" id="product-image-upload">
-                                        <img id="product-image-preview" alt="Selected product preview" hidden>
-                                        <span class="upload-placeholder">
-                                            <i class="bi bi-image"></i>
-                                            <small>Choose image</small>
-                                        </span>
-                                    </label>
-                                    <small class="text-muted" id="product-image-help">PNG, JPG, WEBP, or GIF; up to 5 MB</small>
-                                    <button type="button" class="add-link adjust-image-link" id="adjust-product-image" hidden>
-                                        Adjust position &amp; size
-                                    </button>
-                                </div>
-
-                                <div class="product-fields">
-                                    <div class="form-group">
-                                        <label class="form-label" for="product-sku">SKU</label>
-                                        <input type="text" class="form-control" id="product-sku" name="sku" placeholder="KYC-001" required>
-                                    </div>
-
-                                    <div class="form-group">
-                                        <label class="form-label" for="product-name">Product Name</label>
-                                        <input type="text" class="form-control" id="product-name" name="productName" placeholder="Product name" required>
-                                    </div>
-
-                                    <div class="category">
-                                        <label class="form-label" for="product-category">Category</label>
-                                        <select class="form-select" id="product-category" name="category" required>
-                                            <option value="" selected disabled>Select Category</option>
-                                            <option value="Keychain">Keychain</option>
-                                            <option value="Bouquet">Bouquet</option>
-                                        </select>
-
-                                        <a href="#" class="add-link" id="add-category-link">Add New Category</a>
-
-                                        <!-- Hidden until "Add New Category" is clicked -->
-                                        <div class="new-category" id="new-category-row" hidden>
-                                            <input type="text" class="form-control" id="new-category-input"
-                                                   placeholder="Enter Category" maxlength="50" autocomplete="off">
-                                            <button type="button" class="btn confirm-category" id="confirm-category"
-                                                    aria-label="Add category">
-                                                <i class="bi bi-plus-lg"></i>
+                                        <div class="product-image">
+                                            <label class="form-label" for="product-image-input">Product Image</label>
+                                            <input type="file" class="visually-hidden" id="product-image-input" name="image"
+                                                   accept="image/png,image/jpeg,image/webp,image/gif">
+                                            <label class="upload-box" for="product-image-input" id="product-image-upload">
+                                                <img id="product-image-preview" alt="Selected product preview" hidden>
+                                                <span class="upload-placeholder">
+                                                    <i class="bi bi-image"></i>
+                                                    <small>Choose image</small>
+                                                </span>
+                                            </label>
+                                            <small class="text-muted" id="product-image-help">PNG, JPG, WEBP, or GIF; up to 5 MB</small>
+                                            <button type="button" class="add-link adjust-image-link" id="adjust-product-image" hidden>
+                                                Adjust position &amp; size
                                             </button>
+                                        </div>
+
+                                        <div class="product-fields">
+                                            <div class="form-group">
+                                                <label class="form-label" for="product-sku">SKU</label>
+                                                <input type="text" class="form-control" id="product-sku" name="sku" placeholder="KYC-001" required>
+                                            </div>
+
+                                            <div class="form-group">
+                                                <label class="form-label" for="product-name">Product Name</label>
+                                                <input type="text" class="form-control" id="product-name" name="productName" placeholder="Product name" required>
+                                            </div>
+
+                                            <div class="category">
+                                                <label class="form-label" for="product-category">Category</label>
+                                                <select class="form-select" id="product-category" name="category" required>
+                                                    <option value="" selected disabled>Select Category</option>
+                                                    <option value="Keychain">Keychain</option>
+                                                    <option value="Bouquet">Bouquet</option>
+                                                </select>
+
+                                                <a href="#" class="add-link" id="add-category-link">Add New Category</a>
+
+                                                <!-- Hidden until "Add New Category" is clicked -->
+                                                <div class="new-category" id="new-category-row" hidden>
+                                                    <input type="text" class="form-control" id="new-category-input"
+                                                           placeholder="Enter Category" maxlength="50" autocomplete="off">
+                                                    <button type="button" class="btn confirm-category" id="confirm-category"
+                                                            aria-label="Add category">
+                                                        <i class="bi bi-plus-lg"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label class="form-label" for="product-description">Description</label>
+                                        <textarea class="form-control" id="product-description" name="description" rows="3"
+                                                  placeholder="Short description of the product"></textarea>
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label class="form-label" for="product-price">Price (₱)</label>
+                                        <input type="number" class="form-control" id="product-price" name="price" value="0" min="0" step="0.01" required>
+                                    </div>
+
+                                    <div class="form-field form-check">
+                                        <input type="checkbox" class="form-check-input" id="customizable" name="customizable">
+                                        <label class="form-check-label" for="customizable">Customizable</label>
+                                    </div>
+
+                                    <!-- Status -->
+                                    <div class="section-label status-label">Status</div>
+                                    <div class="status-options">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="status" id="status-active" value="Active" checked>
+                                            <label class="form-check-label" for="status-active">Active</label>
+                                        </div>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="status" id="status-inactive" value="Inactive">
+                                            <label class="form-check-label" for="status-inactive">Inactive</label>
                                         </div>
                                     </div>
                                 </div>
-                            </div>
 
-                            <div class="form-group">
-                                <label class="form-label" for="product-description">Description</label>
-                                <textarea class="form-control" id="product-description" name="description" rows="3"
-                                          placeholder="Short description of the product"></textarea>
-                            </div>
-
-                            <div class="form-group">
-                                <label class="form-label" for="product-price">Price (₱)</label>
-                                <input type="number" class="form-control" id="product-price" name="price" value="0" min="0" step="0.01" required>
-                            </div>
-
-                            <div class="form-field form-check">
-                                <input type="checkbox" class="form-check-input" id="customizable" name="customizable">
-                                <label class="form-check-label" for="customizable">Customizable</label>
-                            </div>
-
-                            <div class="variation-header">
-                                <span class="section-label" id="variation-section-label">Variations</span>
-                                <button type="button" class="add-link" id="add-variation">
-                                    Add Variation
-                                </button>
-                            </div>
-                            <div class="bulk-variation-bar" id="bulk-variation-bar" hidden>
-                                <span class="bulk-variation-label">Apply to all variations</span>
-                                <input type="number" class="form-control bulk-variation-input" id="bulk-variation-qty" min="0" step="1" placeholder="Quantity" aria-label="Quantity for all variations">
-                                <input type="number" class="form-control bulk-variation-input" id="bulk-variation-lowstock" min="0" step="1" placeholder="Low Stock" aria-label="Low stock threshold for all variations">
-                                <button type="button" class="btn bulk-variation-btn" id="bulk-variation-apply">Apply</button>
-                            </div>
-                            <div class="variation-list" id="variation-list"></div>
-
-                            <!-- Status -->
-                            <div class="section-label status-label">Status</div>
-                            <div class="status-options">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="radio" name="status" id="status-active" value="Active" checked>
-                                    <label class="form-check-label" for="status-active">Active</label>
-                                </div>
-                                <div class="form-check">
-                                    <input class="form-check-input" type="radio" name="status" id="status-inactive" value="Inactive">
-                                    <label class="form-check-label" for="status-inactive">Inactive</label>
+                                <!-- Right side: Variations / Customizable Parts -->
+                                <div class="dialog-split__right">
+                                    <div class="variation-sticky-top">
+                                        <div class="variation-header">
+                                            <span class="section-label" id="variation-section-label">Variations</span>
+                                            <button type="button" class="add-link" id="add-variation">
+                                                Add Variation
+                                            </button>
+                                        </div>
+                                        <div class="bulk-variation-bar" id="bulk-variation-bar" hidden>
+                                            <span class="bulk-variation-label">Apply to all variations</span>
+                                            <input type="number" class="form-control bulk-variation-input" id="bulk-variation-qty" min="0" step="1" placeholder="Quantity" aria-label="Quantity for all variations">
+                                            <input type="number" class="form-control bulk-variation-input" id="bulk-variation-lowstock" min="0" step="1" placeholder="Low Stock" aria-label="Low stock threshold for all variations">
+                                            <button type="button" class="btn bulk-variation-btn" id="bulk-variation-apply">Apply</button>
+                                        </div>
+                                    </div>
+                                    <div class="variation-list" id="variation-list"></div>
                                 </div>
                             </div>
-
                         </div>
 
                         <!-- ===== MATERIALS TAB ===== -->
                         <div class="tab-pane fade" id="materials-pane" role="tabpanel">
                             <div id="standard-materials-section">
-                                <div class="materials-sticky-top">
-                                    <div class="material-header">
-                                        <span class="section-label">Materials per Variation</span>
+                                <div class="dialog-split dialog-split--materials">
+                                    <!-- Left side: Raw Materials Checkbox Container -->
+                                    <div class="dialog-split__left dialog-split__sticky">
+                                        <div class="material-header">
+                                            <span class="section-label">Raw Materials</span>
+                                        </div>
+                                        <p class="text-muted mb-2 materials-subhint" id="active-variation-hint">Select a variation on the right to assign materials.</p>
+                                        <div class="material-options" id="material-options">
+                                            <p class="text-muted mb-0">Loading raw materials...</p>
+                                        </div>
                                     </div>
-                                    <p class="text-muted mb-0 materials-subhint">Select the raw materials, colors, and quantities used by each product variation.</p>
+
+                                    <!-- Right side: Variations & their assigned materials -->
+                                    <div class="dialog-split__right">
+                                        <div class="material-header">
+                                            <span class="section-label">Variations</span>
+                                        </div>
+                                        <div class="material-requirements" id="material-requirements"></div>
+                                    </div>
                                 </div>
-                                <div class="material-options" id="material-options" hidden></div>
-                                <div class="material-requirements" id="material-requirements"></div>
                             </div>
 
                             <div id="custom-materials-section" hidden>
-                                <div class="material-header custom-material-header">
-                                    <span class="section-label">Yarn Choices</span>
-                                    <label class="select-all-option" for="custom-yarn-select-all">
-                                        <input type="checkbox" class="form-check-input" id="custom-yarn-select-all">
-                                        <span>Select All</span>
-                                    </label>
-                                </div>
-                                <div class="material-options" id="custom-yarn-options">
-                                    <p class="text-muted mb-0">Loading yarns...</p>
-                                </div>
+                                <div class="dialog-split dialog-split--materials">
+                                    <!-- Left side: Yarn Choices & Color Choices checkbox containers -->
+                                    <div class="dialog-split__left dialog-split__sticky">
+                                        <div class="material-header custom-material-header">
+                                            <span class="section-label">Yarn Choices</span>
+                                            <label class="select-all-option" for="custom-yarn-select-all">
+                                                <input type="checkbox" class="form-check-input" id="custom-yarn-select-all">
+                                                <span>Select All</span>
+                                            </label>
+                                        </div>
+                                        <div class="material-options" id="custom-yarn-options">
+                                            <p class="text-muted mb-0">Loading yarns...</p>
+                                        </div>
 
-                                <div class="material-header custom-material-header custom-color-header">
-                                    <span class="section-label">Yarn Color Choices</span>
-                                    <label class="select-all-option" for="custom-color-select-all">
-                                        <input type="checkbox" class="form-check-input" id="custom-color-select-all">
-                                        <span>Select All</span>
-                                    </label>
-                                </div>
-                                <div class="material-options" id="custom-color-options">
-                                    <p class="text-muted mb-0">Select at least one yarn above to choose colors.</p>
-                                </div>
+                                        <div class="material-header custom-material-header custom-color-header">
+                                            <span class="section-label">Yarn Color Choices</span>
+                                            <label class="select-all-option" for="custom-color-select-all">
+                                                <input type="checkbox" class="form-check-input" id="custom-color-select-all">
+                                                <span>Select All</span>
+                                            </label>
+                                        </div>
+                                        <div class="material-options" id="custom-color-options">
+                                            <p class="text-muted mb-0">Select at least one yarn above to choose colors.</p>
+                                        </div>
 
-                                <div class="material-header custom-color-header">
-                                    <span class="section-label">Quantity per Part</span>
+                                        <div class="material-header custom-material-header custom-color-header">
+                                            <span class="section-label">Other Raw Materials</span>
+                                            <label class="select-all-option" for="custom-other-select-all">
+                                                <input type="checkbox" class="form-check-input" id="custom-other-select-all">
+                                                <span>Select All</span>
+                                            </label>
+                                        </div>
+                                        <div class="material-options" id="custom-other-materials-options">
+                                            <p class="text-muted mb-0">Loading raw materials...</p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Right side: Customizable Parts & Quantity per Part -->
+                                    <div class="dialog-split__right">
+                                        <div class="material-header">
+                                            <span class="section-label">Customizable Parts · Quantity per Part</span>
+                                        </div>
+                                        <div class="material-requirements" id="custom-material-requirements"></div>
+                                    </div>
                                 </div>
-                                <div class="material-requirements" id="custom-material-requirements"></div>
                             </div>
                         </div>
 

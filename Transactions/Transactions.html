@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Transactions</title>
   <link rel="stylesheet" href="Transactions.css" />
+  <link rel="stylesheet" href="../lib/figmaTheme.css" />
   <script type="module" src="Transactions.js" defer></script>
 </head>
 <body data-page="transactions">
@@ -39,6 +40,8 @@
         </section>
       </div>
 
+      <div id="statusPills" class="status-pills" role="group" aria-label="Filter by order status"></div>
+
       <table class="sales-table">
         <thead id="tableHead"></thead>
         <tbody id="tableBody"></tbody>
@@ -50,48 +53,54 @@
   <!-- Transaction details modal -->
   <dialog id="transactionModal" class="modal modal-lg" aria-labelledby="modalTitle">
     <div class="modal-header">
-      <h2 id="modalTitle" class="modal-title">Transaction Details</h2>
+      <div class="modal-header-main">
+        <div class="modal-title-row">
+          <h2 id="modalTitle" class="modal-title">Transaction Details</h2>
+          <span id="modalTxnCode" class="modal-code-pill"></span>
+          <span id="modalStatus" class="tx-status-pill"></span>
+        </div>
+        <p class="modal-subtitle">Placed on <span id="modalDate"></span></p>
+      </div>
       <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
     </div>
 
     <div class="modal-body">
-      <div class="summary-grid">
-        <div>
-          <p class="summary-label">Transaction ID</p>
-          <p id="modalTxnCode" class="summary-value mono"></p>
-        </div>
-        <div>
-          <p class="summary-label">Customer</p>
-          <p id="modalCustomer" class="summary-value"></p>
-        </div>
-        <div>
-          <p class="summary-label">Date</p>
-          <p id="modalDate" class="summary-value"></p>
-        </div>
-        <div>
-          <p class="summary-label">Order Status</p>
-          <p id="modalStatus" class="summary-value"></p>
-        </div>
-        <div>
-          <p class="summary-label">Payment Method</p>
-          <p id="modalPaymentMethod" class="summary-value"></p>
-        </div>
-        <div>
-          <p class="summary-label">Total Amount</p>
-          <p id="modalTotalAmount" class="summary-value accent"></p>
-        </div>
-        <div>
-          <p class="summary-label">Payment Amount</p>
-          <p id="modalPaymentAmount" class="summary-value"></p>
-        </div>
-        <div>
-          <p class="summary-label">Delivery Date</p>
-          <p id="modalDeliveryDate" class="summary-value"></p>
-        </div>
-        <div class="summary-span">
-          <p class="summary-label">Delivery Address</p>
-          <p id="modalAddress" class="summary-value"></p>
-        </div>
+      <div class="tx-info-grid">
+        <section class="tx-info-card">
+          <h3 class="tx-info-card__title">Customer &amp; Delivery</h3>
+          <dl class="tx-dl">
+            <div class="tx-dl__row">
+              <dt>Customer</dt>
+              <dd id="modalCustomer"></dd>
+            </div>
+            <div class="tx-dl__row">
+              <dt>Delivery Address</dt>
+              <dd id="modalAddress"></dd>
+            </div>
+            <div class="tx-dl__row">
+              <dt>Delivery Date</dt>
+              <dd id="modalDeliveryDate"></dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="tx-info-card">
+          <h3 class="tx-info-card__title">Shipment &amp; Payment</h3>
+          <dl class="tx-dl">
+            <div class="tx-dl__row">
+              <dt>Courier</dt>
+              <dd id="modalCourier"></dd>
+            </div>
+            <div class="tx-dl__row">
+              <dt>Waybill / Tracking</dt>
+              <dd id="modalTracking"></dd>
+            </div>
+            <div class="tx-dl__row">
+              <dt>Payment Method</dt>
+              <dd id="modalPaymentMethod"></dd>
+            </div>
+          </dl>
+        </section>
       </div>
 
       <div class="details-section">
@@ -115,6 +124,48 @@
           </table>
         </div>
       </div>
+
+      <div class="tx-totals-wrap">
+        <div class="tx-totals-card">
+          <div class="tx-totals-row">
+            <span>Subtotal</span>
+            <span id="modalSubtotal" class="num"></span>
+          </div>
+          <div class="tx-totals-row">
+            <span>VAT (12%)</span>
+            <span id="modalVat" class="num"></span>
+          </div>
+          <div class="tx-totals-row">
+            <span>Shipping Fee</span>
+            <span id="modalShipping" class="num"></span>
+          </div>
+          <div class="tx-totals-row" id="modalDiscountRow" hidden>
+            <span>Discount</span>
+            <span id="modalDiscount" class="num"></span>
+          </div>
+          <div class="tx-totals-row tx-totals-row--grand">
+            <span>Total Amount</span>
+            <span id="modalTotalAmount" class="num"></span>
+          </div>
+          <div class="tx-totals-row tx-totals-row--paid">
+            <span>Amount Paid</span>
+            <span id="modalPaymentAmount" class="num"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Shipment Tracking Timeline -->
+      <section class="tx-tracking-section" id="modalTrackingSection">
+        <div class="tx-tracking-head">
+          <div class="tx-tracking-head__left">
+            <h3 class="details-heading">Shipment Tracking</h3>
+            <span id="modalTrackMeta" class="tx-tracking-meta"></span>
+          </div>
+          <div id="modalTrackActions" class="tx-tracking-actions"></div>
+        </div>
+        <div id="modalTrackBanner" class="tx-tracking-banner"></div>
+        <ol id="modalTrackTimeline" class="tx-timeline"></ol>
+      </section>
     </div>
   </dialog>
   <script src="../Navigation/Navigation.js"></script>

@@ -9,11 +9,8 @@ const OPTIONAL_STAFF_STATUS_COLUMNS = ['status', 'staff_status'];
 
 const DEFAULT_POSITIONS = [
   'Manager',
-  'Cashier',
-  'Inventory Clerk',
-  'Crochet Maker',
-  'Delivery Staff',
-  'Staff',
+  'Production Clerk',
+  'Dispatch Staff',
 ];
 
 // Public Philippine Standard Geographic Code (PSGC) API for address dropdowns
@@ -180,11 +177,7 @@ function positionClass(position) {
 }
 
 function syncPositionsFromStaff() {
-  const set = new Set(DEFAULT_POSITIONS);
-  state.staff.forEach((s) => {
-    if (s.position && s.position.trim()) set.add(s.position.trim());
-  });
-  state.positions = Array.from(set);
+  state.positions = [...DEFAULT_POSITIONS];
   renderFilterOptions();
 }
 
@@ -215,7 +208,30 @@ async function loadStaff() {
       optionalColumns = optionalColumns.filter((column) => column !== missingColumn);
     }
 
-    state.staff = (data ?? []).map(normalizeStaff);
+    const loginRes = await supabase
+      .from('login_history')
+      .select('staff_id,logged_in_at,status')
+      .order('logged_in_at', { ascending: false });
+
+    const lastLoginByStaffId = new Map();
+    if (!loginRes.error && Array.isArray(loginRes.data)) {
+      loginRes.data.forEach((entry) => {
+        if (entry.staff_id == null || !entry.logged_in_at) return;
+        const st = String(entry.status || '').toLowerCase();
+        if (st && st !== 'successful' && st !== 'success') return;
+        const key = String(entry.staff_id);
+        if (!lastLoginByStaffId.has(key)) {
+          lastLoginByStaffId.set(key, entry.logged_in_at);
+        }
+      });
+    }
+
+    state.staff = (data ?? []).map((row) => {
+      const normalized = normalizeStaff(row);
+      const fromHistory = normalized.dbId != null ? lastLoginByStaffId.get(String(normalized.dbId)) : null;
+      if (fromHistory) normalized.lastLogin = fromHistory;
+      return normalized;
+    });
     syncPositionsFromStaff();
   } catch (err) {
     console.error('Failed to load staff from Supabase:', err);

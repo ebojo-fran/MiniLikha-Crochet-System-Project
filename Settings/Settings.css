@@ -44,11 +44,22 @@ h1, h3, p { margin: 0; }
 .card__title--lg { margin-bottom: 1rem; }
 
 /* Profile header */
-.profile-head { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--gray-100); }
-.avatar { width: 3.5rem; height: 3.5rem; border-radius: 9999px; background: var(--blush-500); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 1.125rem; }
+.profile-head { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--gray-100); }
+.avatar { position: relative; width: 4rem; height: 4rem; flex-shrink: 0; border-radius: 9999px; background: var(--blush-500); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 1.15rem; overflow: hidden; }
+.avatar--upload { cursor: pointer; transition: opacity 0.15s, box-shadow 0.15s; }
+.avatar--upload:hover { opacity: 0.9; box-shadow: 0 0 0 3px var(--blush-100); }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-head__info { min-width: 0; }
 .profile-head__name { font-weight: 600; color: var(--gray-800); }
 .profile-head__email { font-size: 0.875rem; color: var(--gray-400); }
 .badge { display: inline-block; margin-top: 0.125rem; font-size: 0.75rem; padding: 0.125rem 0.5rem; background: var(--blush-100); color: var(--blush-700); border-radius: 0.375rem; font-weight: 500; }
+.profile-photo-actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem; flex-wrap: wrap; }
+.photo-btn { display: inline-flex; align-items: center; gap: 0.3rem; font-family: inherit; font-size: 0.75rem; font-weight: 600; padding: 0.25rem 0.65rem; border-radius: 999px; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
+.photo-btn--upload { border: 1px solid var(--blush-200, #efb9cb); background: #fff; color: var(--blush-700); }
+.photo-btn--upload:hover { background: var(--blush-100); border-color: var(--blush-500); }
+.photo-btn--remove { border: 1px solid transparent; background: transparent; color: var(--gray-500); }
+.photo-btn--remove:hover { color: var(--red-600); background: #fef2f2; }
+.photo-btn--remove[hidden] { display: none; }
 
 /* Form */
 .form > * + * { margin-top: 0.75rem; }

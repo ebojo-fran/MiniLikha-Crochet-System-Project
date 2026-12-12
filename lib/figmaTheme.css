@@ -1,0 +1,378 @@
+/* =====================================================================
+ * MiniLikha Figma Design System Theme
+ * Visual styling only (typography, colors, borders, radii, shadows).
+ * Never alters structural layout, grids, widths, or backend behavior.
+ * ===================================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap");
+
+:root {
+  /* Core Figma Design Tokens */
+  --figma-rose: #b42857;
+  --figma-raspberry: #d33c6e;
+  --figma-pink: #d0658d;
+  --figma-soft-pink: #e88fac;
+  --figma-blush: #efb9cb;
+  --figma-pale: #f9e2ea;
+  --figma-page-bg: #fff9fb;
+  --figma-table-head: #fff4f7;
+  --figma-table-hover: #fffafb;
+  --figma-ink: #31232a;
+  --figma-heading: #4b1c2a;
+  --figma-muted: #78666e;
+  --figma-success: #2f8f6b;
+  --figma-success-bg: #e7f5ef;
+  --figma-warning: #bb6b28;
+  --figma-warning-bg: #fff0e0;
+  --figma-danger: #e63946;
+  --figma-danger-bg: #fee2e2;
+  --figma-shadow: 0 18px 50px rgba(103, 39, 64, 0.11);
+  --figma-shadow-sm: 0 8px 24px rgba(103, 39, 64, 0.08);
+  --figma-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --figma-font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+
+  /* Harmonize existing page variables with Figma palette */
+  --pink: #b42857;
+  --pink-dark: #961e47;
+  --rose: #b42857;
+  --raspberry: #d33c6e;
+  --blush: #efb9cb;
+  --pale: #f9e2ea;
+  --blush-50: #fff9fb;
+  --blush-100: #f9e2ea;
+  --blush-200: #efb9cb;
+  --blush-400: #d33c6e;
+  --blush-500: #b42857;
+  --blush-600: #b42857;
+  --blush-700: #961e47;
+  --page-bg: #fff9fb;
+  --text: #31232a;
+  --muted: #78666e;
+  --border: rgba(239, 185, 203, 0.65);
+}
+
+/* ----- Base Typography & Page Canvas ----- */
+body {
+  font-family: var(--figma-font-sans);
+  color: var(--figma-ink);
+  background-color: var(--figma-page-bg);
+}
+
+/* Login page soft blush canvas matching Figma admin-login */
+body:not([data-page]) {
+  background: linear-gradient(135deg, #ffe9ef 0%, #fff9fb 55%, #f9e2ea 100%);
+}
+
+/* Display serif headings matching Figma */
+.page-title,
+.page__title,
+.page-heading h1,
+.modal-title,
+.dialog-header h5,
+.dashboard-card h2,
+.report-section-title,
+.settings-card h2,
+.panel-head h2,
+.card-title,
+body:not([data-page]) .title {
+  font-family: var(--figma-font-display);
+  color: var(--figma-heading);
+  letter-spacing: -0.015em;
+}
+
+.page-subtitle,
+.subtitle {
+  color: var(--figma-muted);
+}
+
+/* ----- Shared Navigation (Topbar & Sidebar) ----- */
+.topbar {
+  background-color: #ffffff;
+  border-bottom: 1px solid var(--figma-blush);
+  box-shadow: 0 4px 18px rgba(103, 39, 64, 0.05);
+}
+
+.sidebar,
+.sidenav {
+  background-color: #ffffff;
+  border-right: 1px solid var(--figma-blush);
+}
+
+.nav-item.active,
+.nav-link.active,
+.sidebar a.active,
+.sidenav a.active {
+  background-color: var(--figma-pale);
+  color: var(--figma-rose);
+}
+
+.nav-item:hover,
+.sidebar a:hover,
+.sidenav a:hover {
+  background-color: var(--figma-table-head);
+  color: var(--figma-rose);
+}
+
+.low-stock-btn {
+  border-color: var(--figma-blush);
+  background-color: var(--figma-pale);
+  color: var(--figma-rose);
+  font-weight: 600;
+}
+
+.low-stock-btn:hover {
+  background-color: #f4cddc;
+}
+
+.profile-icon {
+  background-color: var(--figma-rose);
+  box-shadow: 0 4px 12px rgba(180, 40, 87, 0.22);
+}
+
+/* ----- Cards & Containers ----- */
+.card,
+.table-card,
+.product-table,
+.kpi-card,
+.chart-card,
+.filter-card,
+.settings-card,
+.supplier-card,
+.dash-card,
+.reports-card,
+.reports-kpi-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(239, 185, 203, 0.72);
+  box-shadow: var(--figma-shadow-sm);
+}
+
+/* ----- Tables (Figma #fff4f7 header + #b42857 uppercase labels) ----- */
+.table thead th,
+.sales-table thead th,
+.staff-table thead th,
+.data-table thead th,
+.details-table thead th,
+.reports-table thead th {
+  background-color: var(--figma-table-head);
+  color: var(--figma-rose);
+  border-bottom-color: var(--figma-blush);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.table tbody td,
+.sales-table tbody td,
+.staff-table tbody td,
+.data-table tbody td,
+.details-table tbody td,
+.reports-table tbody td {
+  border-bottom-color: var(--figma-pale);
+  color: var(--figma-ink);
+}
+
+.table tbody tr:hover td,
+.sales-table tbody tr:not(.row-delayed):hover td,
+.staff-table tbody tr:hover td,
+.data-table tbody tr:hover td,
+.reports-table tbody tr:hover td {
+  background-color: var(--figma-table-hover);
+}
+
+/* ----- Buttons (Figma rose #b42857 -> raspberry #d33c6e) ----- */
+.btn-primary,
+.add-product,
+.add-material-btn,
+.save-btn,
+.btn-export {
+  background-color: var(--figma-rose);
+  border-color: var(--figma-rose);
+  color: #ffffff;
+  font-weight: 600;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+
+.btn-primary:hover:not(:disabled),
+.add-product:hover:not(:disabled),
+.add-material-btn:hover:not(:disabled),
+.save-btn:hover:not(:disabled),
+.btn-export:hover:not(:disabled) {
+  background-color: var(--figma-raspberry);
+  border-color: var(--figma-raspberry);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(180, 40, 87, 0.22);
+}
+
+.btn-outline,
+.btn-secondary,
+.cancel-btn {
+  border-color: var(--figma-blush);
+  background-color: #ffffff;
+  color: var(--figma-rose);
+  font-weight: 600;
+}
+
+.btn-outline:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--figma-rose);
+  background-color: var(--figma-pale);
+  color: var(--figma-rose);
+}
+
+.btn-view,
+.add-link,
+.text-btn {
+  color: var(--figma-rose);
+  font-weight: 600;
+}
+
+.btn-view:hover {
+  background-color: var(--figma-pale);
+  color: var(--figma-rose);
+}
+
+/* ----- Inputs, Selects, & Focus Rings ----- */
+.input,
+.select,
+.form-control,
+.form-select {
+  border-color: var(--figma-blush);
+  color: var(--figma-ink);
+}
+
+.input:focus,
+.select:focus,
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--figma-rose);
+  box-shadow: 0 0 0 3px rgba(180, 40, 87, 0.12);
+}
+
+/* ----- Tabs & Filter Pills ----- */
+.tab.is-active,
+.dialog-tabs .nav-link.active,
+.inv-dialog-tab.is-active {
+  color: var(--figma-rose);
+}
+
+.report-tab.is-active {
+  background-color: var(--figma-rose);
+  color: #ffffff;
+}
+
+.tab.is-active::after,
+.inv-dialog-tab.is-active::after {
+  background-color: var(--figma-rose);
+}
+
+.status-pill,
+.filter-chip {
+  border-color: var(--figma-blush);
+  color: var(--figma-muted);
+}
+
+.status-pill:hover,
+.filter-chip:hover {
+  background-color: var(--figma-pale);
+  border-color: var(--figma-rose);
+  color: var(--figma-rose);
+}
+
+.status-pill.is-active,
+.filter-chip.is-active {
+  background-color: var(--figma-rose);
+  border-color: var(--figma-rose);
+  color: #ffffff;
+}
+
+/* ----- Modals & Dialogs ----- */
+.modal-panel,
+.modal,
+dialog.product-details,
+dialog.modal {
+  border: 1px solid rgba(239, 185, 203, 0.8);
+  box-shadow: var(--figma-shadow);
+}
+
+.modal-backdrop,
+dialog::backdrop {
+  backdrop-filter: blur(4px);
+}
+
+/* ----- KPI / Metric Values ----- */
+.kpi-value,
+.metric-value,
+.summary-value.accent,
+.cell-amount {
+  color: var(--figma-rose);
+}
+
+/* ----- Semantic Badges (Figma palette) ----- */
+.badge-type,
+.modal-code-pill,
+.supplier-card__code {
+  background-color: var(--figma-pale);
+  color: var(--figma-rose);
+}
+
+.badge-in,
+.status-success,
+.order-status-badge.status-delivered,
+.tx-status-pill.status-delivered {
+  background-color: var(--figma-success-bg);
+  color: var(--figma-success);
+}
+
+.badge-low,
+.status-warning,
+.order-status-badge.status-pending,
+.tx-status-pill.status-pending {
+  background-color: var(--figma-warning-bg);
+  color: var(--figma-warning);
+}
+
+.badge-out,
+.status-danger,
+.order-status-badge.status-cancelled,
+.tx-status-pill.status-cancelled {
+  background-color: var(--figma-danger-bg);
+  color: var(--figma-danger);
+}
+
+/* ----- Checkboxes & Radios ----- */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--figma-rose);
+}
+
+.form-check-input:checked {
+  background-color: var(--figma-rose);
+  border-color: var(--figma-rose);
+}
+
+/* ----- Login Page Specific Polish ----- */
+body:not([data-page]) .card {
+  border: 1px solid var(--figma-blush);
+  border-radius: 22px;
+  box-shadow: var(--figma-shadow);
+}
+
+body:not([data-page]) .tagline {
+  color: var(--figma-rose);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+body:not([data-page]) .btn-primary {
+  border-radius: 12px;
+  background-color: var(--figma-rose);
+}
+
+body:not([data-page]) .btn-primary:hover {
+  background-color: var(--figma-raspberry);
+}
+
+body:not([data-page]) .link,
+body:not([data-page]) .back {
+  color: var(--figma-rose);
+}

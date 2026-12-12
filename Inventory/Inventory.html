@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inventory</title>
   <link rel="stylesheet" href="Inventory.css">
+  <link rel="stylesheet" href="../lib/figmaTheme.css">
 </head>
 <body data-page="inventory">
   <main id="main" class="page">
@@ -51,15 +52,15 @@
         <table class="table">
           <thead id="inventoryHead">
             <tr>
-              <th id="thId" class="text-left">SKU</th>
-              <th class="text-center">Image</th>
+              <th id="thId" class="text-left">Product SKU</th>
               <th id="thName" class="text-left">Product</th>
               <th class="text-left">Category</th>
+              <th class="text-center">Image</th>
               <th class="text-left">Variations</th>
               <th class="text-right">Stock</th>
               <th class="text-center">Status</th>
               <th class="text-center">Level</th>
-              <th class="text-center">Action</th>
+              <th class="text-center"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody id="inventoryBody"></tbody>
@@ -70,95 +71,103 @@
     </section>
   </main>
 
-  <!-- Add raw material modal -->
+  <!-- Add / Edit raw material modal (2-column Add New Product format) -->
   <div id="addMaterialModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
-    <div class="modal-panel add-material-panel" role="dialog" aria-modal="true" aria-labelledby="addMaterialTitle">
-      <div class="modal-head">
+    <div class="modal-panel add-material-panel inv-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="addMaterialTitle">
+      <div class="modal-head inv-dialog-head">
         <h2 id="addMaterialTitle" class="modal-title">Add New Raw Material</h2>
         <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
       </div>
-      <div class="modal-body">
-        <div class="material-top-fields">
-          <div class="field material-image-field">
-            <label for="addMaterialImage">Material Image</label>
-            <input id="addMaterialImage" class="visually-hidden" type="file" accept="image/*">
-            <label class="material-upload-box" for="addMaterialImage">
-              <span id="addMaterialImagePlaceholder">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
-                <small>Upload</small>
-              </span>
-              <img id="addMaterialImagePreview" alt="" hidden>
-            </label>
-          </div>
-          <div class="material-side-fields">
-            <div class="field">
-              <label for="addMaterialSku">SKU</label>
-              <input id="addMaterialSku" class="input" type="text" maxlength="50" placeholder="MTL-001">
+      <div class="modal-body inv-dialog-body">
+        <div class="inv-dialog-split">
+          <div class="inv-dialog-split__left">
+            <div class="material-top-fields">
+              <div class="field material-image-field">
+                <label for="addMaterialImage">Material Image</label>
+                <input id="addMaterialImage" class="visually-hidden" type="file" accept="image/*">
+                <label class="material-upload-box" for="addMaterialImage">
+                  <span id="addMaterialImagePlaceholder">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
+                    <small>Upload</small>
+                  </span>
+                  <img id="addMaterialImagePreview" alt="" hidden>
+                </label>
+              </div>
+              <div class="material-side-fields">
+                <div class="field">
+                  <label for="addMaterialSku">SKU</label>
+                  <input id="addMaterialSku" class="input" type="text" maxlength="50" placeholder="MTL-001">
+                </div>
+                <div class="field">
+                  <label for="addMaterialName">Material Name</label>
+                  <input id="addMaterialName" class="input" type="text" maxlength="100" placeholder="Material name">
+                </div>
+                <div class="field">
+                  <label for="addMaterialCategory">Category</label>
+                  <select id="addMaterialCategory" class="select input">
+                    <option value="" selected disabled>Select Category</option>
+                  </select>
+                  <button type="button" class="text-btn add-category-inline" id="addCategoryToggle">Add New Category</button>
+                  <div class="inline-new-row" id="newCategoryRow" hidden>
+                    <input id="newCategoryInput" class="input" type="text" maxlength="50" placeholder="New category name">
+                    <button type="button" class="inline-add-btn" id="newCategoryAdd" aria-label="Add category">+</button>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="field">
-              <label for="addMaterialName">Material Name</label>
-              <input id="addMaterialName" class="input" type="text" maxlength="100" placeholder="Material name">
-            </div>
-            <div class="field">
-              <label for="addMaterialCategory">Category</label>
-              <select id="addMaterialCategory" class="select input">
-                <option value="" selected disabled>Select Category</option>
-              </select>
-              <button type="button" class="text-btn add-category-inline" id="addCategoryToggle">Add New Category</button>
-              <div class="inline-new-row" id="newCategoryRow" hidden>
-                <input id="newCategoryInput" class="input" type="text" maxlength="50" placeholder="New category name">
-                <button type="button" class="inline-add-btn" id="newCategoryAdd" aria-label="Add category">+</button>
+
+            <div class="supplier-price-row">
+              <div class="field">
+                <label for="addMaterialSupplier">Supplier</label>
+                <select id="addMaterialSupplier" class="select input">
+                  <option value="" selected disabled>Select Supplier</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="addMaterialPrice">Price (₱)</label>
+                <input id="addMaterialPrice" class="input" type="number" min="0" step="0.01" value="0">
+              </div>
+              <div class="field">
+                <label for="addMaterialUnit">Unit</label>
+                <input id="addMaterialUnit" class="input" type="text" maxlength="20" placeholder="e.g. skein, pcs">
               </div>
             </div>
           </div>
-        </div>
 
-        <div class="supplier-price-row" style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end;">
-          <div class="field">
-            <label for="addMaterialSupplier">Supplier</label>
-            <select id="addMaterialSupplier" class="select input">
-              <option value="" selected disabled>Select Supplier</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="addMaterialPrice">Price (₱)</label>
-            <input id="addMaterialPrice" class="input" type="number" min="0" step="0.01" value="0">
-          </div>
-          <div class="field">
-            <label for="addMaterialUnit">Unit</label>
-            <input id="addMaterialUnit" class="input" type="text" maxlength="20" placeholder="e.g. skein, pcs">
-          </div>
-        </div>
-
-        <div class="field">
-          <div class="variation-builder-head">
-            <label id="colorVariationsLabel">Color Variations</label>
-            <div class="variation-builder-controls">
-              <label class="select-all-colors" for="addMaterialSelectAllColors">
-                <input type="checkbox" id="addMaterialSelectAllColors">
-                <span>Select All</span>
-              </label>
-              <button type="button" class="text-btn" id="addColorToggle">Add New Color</button>
+          <div class="inv-dialog-split__right">
+            <div class="field">
+              <div class="inv-variations-sticky">
+                <div class="variation-builder-head">
+                  <label id="colorVariationsLabel">Color Variations</label>
+                  <div class="variation-builder-controls">
+                    <label class="select-all-colors" for="addMaterialSelectAllColors">
+                      <input type="checkbox" id="addMaterialSelectAllColors">
+                      <span>Select All</span>
+                    </label>
+                    <button type="button" class="text-btn" id="addColorToggle">Add New Color</button>
+                  </div>
+                </div>
+                <div class="inline-new-row color-new-row" id="newColorRow" hidden>
+                  <input id="newColorInput" class="input" type="text" maxlength="40" placeholder="New color name">
+                  <button type="button" class="inline-add-btn" id="newColorAdd" aria-label="Add color">+</button>
+                </div>
+                <div id="colorCheckboxGrid" class="color-checkbox-grid" role="group" aria-labelledby="colorVariationsLabel"></div>
+                <div id="bulkColorBar" class="bulk-color-bar" hidden>
+                  <span class="bulk-color-bar__label">Apply to all selected</span>
+                  <input id="bulkColorQty" class="input bulk-color-input" type="number" min="0" step="1" placeholder="Quantity" aria-label="Quantity for all selected variations">
+                  <input id="bulkColorReorder" class="input bulk-color-input" type="number" min="0" step="1" placeholder="Re-Order" aria-label="Re-order level for all selected variations">
+                  <button type="button" id="bulkColorApply" class="btn btn-outline bulk-color-btn">Apply</button>
+                </div>
+              </div>
+              <div id="colorFieldsList" class="color-fields-list"></div>
             </div>
           </div>
-          <div class="inline-new-row color-new-row" id="newColorRow" hidden>
-            <input id="newColorInput" class="input" type="text" maxlength="40" placeholder="New color name">
-            <button type="button" class="inline-add-btn" id="newColorAdd" aria-label="Add color">+</button>
-          </div>
-          <div id="colorCheckboxGrid" class="color-checkbox-grid" role="group" aria-labelledby="colorVariationsLabel"></div>
-          <div id="bulkColorBar" class="bulk-color-bar" hidden>
-            <span class="bulk-color-bar__label">Apply to all selected</span>
-            <input id="bulkColorQty" class="input bulk-color-input" type="number" min="0" step="1" placeholder="Quantity" aria-label="Quantity for all selected variations">
-            <input id="bulkColorReorder" class="input bulk-color-input" type="number" min="0" step="1" placeholder="Re-Order" aria-label="Re-order level for all selected variations">
-            <button type="button" id="bulkColorApply" class="btn btn-outline bulk-color-btn">Apply</button>
-          </div>
-          <div id="colorFieldsList" class="color-fields-list"></div>
         </div>
       </div>
-      <div class="modal-foot">
+      <div class="modal-foot inv-dialog-foot">
         <p id="addMaterialError" class="form-error" hidden></p>
-        <div class="modal-actions">
+        <div class="modal-actions inv-dialog-actions">
           <button type="button" class="btn btn-outline" data-close>Cancel</button>
           <button type="button" id="addMaterialSave" class="btn btn-primary">Save Material</button>
         </div>
@@ -166,27 +175,70 @@
     </div>
   </div>
 
-  <!-- Edit variation modal -->
+  <!-- Full Edit Product popup (embeds Product Management's exact Add/Edit Product dialog) -->
+  <div id="embedProductOverlay" class="embed-product-overlay" hidden>
+    <iframe id="embedProductFrame" class="embed-product-frame" title="Edit Product Details"></iframe>
+  </div>
+
+  <!-- Edit variation modal (Add New Product format, scoped to a single variation with Product & Materials tabs) -->
   <div id="editModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="editTitle">
-      <div class="modal-head">
-        <h2 id="editTitle" class="modal-title"></h2>
-        <button class="modal-x" data-close aria-label="Close">&times;</button>
+    <div class="modal-panel edit-variation-panel inv-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <div class="modal-head inv-dialog-head">
+        <h2 id="editTitle" class="modal-title">Edit Variation Details</h2>
+        <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
       </div>
-      <div class="modal-body">
-        <div class="field">
-          <label for="editName">Variation</label>
-          <input id="editName" class="input" type="text">
+      <div class="inv-dialog-tabs" id="editVarTabs" role="tablist">
+        <button type="button" class="inv-dialog-tab is-active" id="editVarTabProductBtn" data-edit-tab="product" role="tab" aria-selected="true">PRODUCT</button>
+        <button type="button" class="inv-dialog-tab" id="editVarTabMaterialsBtn" data-edit-tab="materials" role="tab" aria-selected="false">MATERIALS</button>
+      </div>
+      <div class="modal-body inv-dialog-body">
+        <div id="editVarPaneProduct" class="edit-var-pane">
+          <div class="edit-var-top">
+            <div class="field" id="editVarImageField">
+              <label for="editVarImageInput">Variation Image</label>
+              <input id="editVarImageInput" class="visually-hidden" type="file" accept="image/*">
+              <label class="material-upload-box edit-var-upload-box" for="editVarImageInput">
+                <span id="editVarImagePlaceholder">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
+                  <small>Upload</small>
+                </span>
+                <img id="editVarImagePreview" alt="" hidden>
+              </label>
+            </div>
+            <div class="edit-var-fields">
+              <div class="field">
+                <label for="editName" id="editNameLabel">Variation Name</label>
+                <input id="editName" class="input" type="text" maxlength="80">
+              </div>
+              <div class="field" id="editStockField">
+                <label for="editStock">Quantity / Stock</label>
+                <input id="editStock" class="input" type="number" min="0" step="1">
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="field">
-          <label for="editStock">Stock</label>
-          <input id="editStock" class="input" type="number" min="0" step="1">
+
+        <div id="editVarPaneMaterials" class="edit-var-pane" hidden>
+          <div class="inv-dialog-split inv-dialog-split--materials">
+            <div class="inv-dialog-split__left inv-dialog-split__sticky">
+              <div class="field">
+                <label class="inv-mat-heading">Raw Materials</label>
+                <p id="editVarMatHint" class="inv-mat-hint"></p>
+                <div id="editVarMaterialOptions" class="inv-mat-options"></div>
+              </div>
+            </div>
+            <div class="inv-dialog-split__right">
+              <div id="editVarMaterialCards" class="inv-mat-cards"></div>
+            </div>
+          </div>
         </div>
+      </div>
+      <div class="modal-foot inv-dialog-foot">
         <p id="editError" class="form-error" hidden></p>
-        <div class="modal-actions">
-          <button class="btn btn-outline" data-close>Cancel</button>
-          <button id="editSave" class="btn btn-primary">Save</button>
+        <div class="modal-actions inv-dialog-actions">
+          <button type="button" class="btn btn-outline" data-close>Cancel</button>
+          <button type="button" id="editSave" class="btn btn-primary">Save Changes</button>
         </div>
       </div>
     </div>

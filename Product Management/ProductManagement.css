@@ -316,6 +316,14 @@ body {
 
 /* ----- Tabs ----- */
 .dialog-tabs {
+    position: sticky;
+    top: -0.75rem;
+    z-index: 12;
+    background-color: #fff;
+    padding-top: 0.65rem;
+    padding-bottom: 0.35rem;
+    margin-top: -0.75rem;
+    border-bottom: 1px solid #f0ecee;
     gap: 1.25rem;
     margin-bottom: 0.75rem;
 }
@@ -1025,6 +1033,20 @@ body {
     white-space: nowrap;
 }
 
+.custom-other-section-title {
+    margin-top: 0.75rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.custom-other-mat-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.85rem;
+}
+
 .material-variation-block {
     padding: 0.5rem 0;
     border-top: 1px solid #f0ecee;
@@ -1067,7 +1089,85 @@ body {
     gap: 0.45rem;
 }
 
-/* Sticky Raw Materials Header & Per-Variation Material Cards */
+/* Sticky Raw Materials Header & 2-Column Split Dialog Layout */
+#productdetails.product-details {
+    max-width: 64rem;
+    width: calc(100% - 2rem);
+}
+
+.dialog-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+}
+
+.dialog-split--materials {
+    grid-template-columns: minmax(15.5rem, 0.85fr) minmax(0, 1.35fr);
+}
+
+.dialog-split__left,
+.dialog-split__right {
+    min-width: 0;
+}
+
+.dialog-split__left {
+    padding-right: 1.25rem;
+    border-right: 1px solid #f0ecee;
+    position: sticky;
+    top: 2.5rem;
+}
+
+.dialog-split__sticky {
+    position: sticky;
+    top: 2.5rem;
+}
+
+.variation-sticky-top {
+    position: sticky;
+    top: 2.35rem;
+    z-index: 8;
+    background-color: #fff;
+    padding: 0.15rem 0 0.45rem;
+}
+
+.var-material-card__head {
+    position: sticky;
+    top: 2.35rem;
+    z-index: 6;
+}
+
+.var-material-subcard__head {
+    position: sticky;
+    top: 4.55rem;
+    z-index: 5;
+    background-color: #fff;
+    padding: 0.25rem 0;
+}
+
+@media (max-width: 860px) {
+    .dialog-split,
+    .dialog-split--materials {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+
+    .dialog-split__left {
+        position: static;
+        padding-right: 0;
+        border-right: 0;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid #f0ecee;
+    }
+
+    .dialog-split__sticky,
+    .variation-sticky-top,
+    .var-material-card__head,
+    .var-material-subcard__head {
+        position: static;
+    }
+}
+
 .materials-sticky-top {
     position: sticky;
     top: -0.75rem;
@@ -1083,10 +1183,16 @@ body {
 }
 
 .var-material-card {
-    border: 1px solid #e7d8e0;
+    border: 1.5px solid #e7d8e0;
     border-radius: 0.85rem;
     background: #fff;
-    overflow: hidden;
+    overflow: clip;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.var-material-card.is-selected {
+    border-color: var(--pink, #f0508c);
+    box-shadow: 0 0 0 3px rgba(240, 80, 140, 0.12);
 }
 
 .var-material-card + .var-material-card {
@@ -1101,6 +1207,11 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
+    cursor: pointer;
+}
+
+.var-material-card.is-selected .var-material-card__head {
+    background: #fde4ef;
 }
 
 .var-material-card__title {
@@ -1658,4 +1769,31 @@ body {
     .product-table .table {
         min-width: 56rem;
     }
+}
+
+/* Embedded Edit Product mode (opened from Inventory) */
+body.is-embed-edit,
+html:has(body.is-embed-edit) {
+    background: transparent !important;
+    overflow: hidden;
+}
+
+body.is-embed-edit > :not(#main),
+body.is-embed-edit .page-header,
+body.is-embed-edit #product-message,
+body.is-embed-edit .product-table,
+body.is-embed-edit .row-menu {
+    display: none !important;
+}
+
+body.is-embed-edit #main,
+body.is-embed-edit .page-content {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    min-height: 0 !important;
+}
+
+body.is-embed-edit dialog::backdrop {
+    background: rgba(20, 14, 18, 0.45);
 }

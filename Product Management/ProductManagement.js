@@ -72,13 +72,16 @@ const bulkVariationQty = document.getElementById("bulk-variation-qty");
 const bulkVariationLowStock = document.getElementById("bulk-variation-lowstock");
 const bulkVariationApply = document.getElementById("bulk-variation-apply");
 const materialOptions = document.getElementById("material-options");
+const activeVariationHint = document.getElementById("active-variation-hint");
 const materialRequirements = document.getElementById("material-requirements");
 const standardMaterialsSection = document.getElementById("standard-materials-section");
 const customMaterialsSection = document.getElementById("custom-materials-section");
 const customYarnOptions = document.getElementById("custom-yarn-options");
 const customColorOptions = document.getElementById("custom-color-options");
+const customOtherMaterialsOptions = document.getElementById("custom-other-materials-options");
 const customYarnSelectAll = document.getElementById("custom-yarn-select-all");
 const customColorSelectAll = document.getElementById("custom-color-select-all");
+const customOtherSelectAll = document.getElementById("custom-other-select-all");
 const customMaterialRequirements = document.getElementById("custom-material-requirements");
 const addMaterialLink = document.getElementById("add-material-link");
 const newMaterialRow = document.getElementById("new-material-row");
@@ -123,8 +126,10 @@ let rawMaterialsLoadError = null;
 let rawMaterialsLoadPromise = Promise.resolve();
 const materialRequirementValues = new Map(); // materialId -> legacy rows
 const variationMaterialMap = new Map(); // variationKey (lowercase) -> Map<materialId, Array<{ color, quantity }>>
+let activeMaterialVariationKey = "";
 const selectedCustomYarns = new Set();
 const selectedCustomColors = new Set();
+const selectedCustomOtherMaterials = new Map(); // materialId -> { color, quantity }
 const customPartQuantities = new Map(); // partNameLower -> quantity string
 let materialRequirementsLoadGeneration = 0;
 let materialRequirementsLoadError = null;
@@ -945,13 +950,79 @@ function getOrCreateVariationMaterials(variationKey) {
     return variationMaterialMap.get(variationKey);
 }
 
-// Renders one card per product variation, with its own Raw Materials checkboxes & color/quantity subcards
+function renderLeftRawMaterialCheckboxes() {
+    if (!materialOptions) return;
+    materialOptions.replaceChildren();
+
+    const targets = getVariationMaterialTargets();
+    const activeTarget = targets.find(function (t) { return t.variationKey === activeMaterialVariationKey; }) || targets[0] || null;
+    if (activeTarget) {
+        activeMaterialVariationKey = activeTarget.variationKey;
+    } else {
+        activeMaterialVariationKey = "";
+    }
+
+    if (activeVariationHint) {
+        activeVariationHint.textContent = activeTarget
+            ? "Assigning materials to: " + activeTarget.label
+            : "Add variations on the PRODUCT tab first.";
+    }
+
+    if (rawMaterials.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "text-muted mb-0";
+        empty.textContent = "No raw materials available.";
+        materialOptions.appendChild(empty);
+        return;
+    }
+
+    const activeVarMap = activeTarget ? getOrCreateVariationMaterials(activeTarget.variationKey) : null;
+
+    rawMaterials.forEach(function (material) {
+        const matId = String(material.id);
+        const label = document.createElement("label");
+        label.className = "material-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "form-check-input";
+        checkbox.name = "rawMaterials";
+        checkbox.value = matId;
+        checkbox.id = "raw-material-" + matId.replace(/[^a-zA-Z0-9_-]/g, "-");
+        checkbox.disabled = !activeTarget;
+        checkbox.checked = Boolean(activeVarMap && activeVarMap.has(matId));
+        checkbox.addEventListener("change", function () {
+            if (!activeTarget) return;
+            const map = getOrCreateVariationMaterials(activeTarget.variationKey);
+            if (checkbox.checked) {
+                if (!map.has(matId)) {
+                    map.set(matId, [{
+                        color: material.colors.length === 1 ? material.colors[0].name : "",
+                        quantity: "0"
+                    }]);
+                }
+            } else {
+                map.delete(matId);
+            }
+            refreshStandardMaterialCards();
+        });
+
+        const text = document.createElement("span");
+        text.textContent = material.name;
+        label.htmlFor = checkbox.id;
+        label.append(checkbox, text);
+        materialOptions.appendChild(label);
+    });
+}
+
+// Renders one card per product variation on the right side; clicking a card selects it for the left checkbox panel
 function renderVariationMaterialCard(target) {
     const varMatMap = getOrCreateVariationMaterials(target.variationKey);
     const safeVarId = target.variationKey.replace(/[^a-zA-Z0-9_-]/g, "-") || "var";
+    const isSelected = target.variationKey === activeMaterialVariationKey;
 
     const card = document.createElement("div");
-    card.className = "var-material-card";
+    card.className = "var-material-card" + (isSelected ? " is-selected" : "");
     card.dataset.variationKey = target.variationKey;
 
     const head = document.createElement("div");
@@ -961,31 +1032,39 @@ function renderVariationMaterialCard(target) {
     title.textContent = target.label;
     const countBadge = document.createElement("span");
     countBadge.className = "var-material-card__count";
+    const n = varMatMap.size;
+    countBadge.textContent = (isSelected ? "Selected · " : "") + (n === 0 ? "No materials" : (n === 1 ? "1 material" : n + " materials"));
     head.append(title, countBadge);
+
+    card.addEventListener("click", function (event) {
+        if (target.variationKey === activeMaterialVariationKey) return;
+        if (event.target.closest("select, input, button")) {
+            activeMaterialVariationKey = target.variationKey;
+            materialRequirements.querySelectorAll(".var-material-card").forEach(function (c) {
+                c.classList.toggle("is-selected", c.dataset.variationKey === activeMaterialVariationKey);
+            });
+            renderLeftRawMaterialCheckboxes();
+            return;
+        }
+        activeMaterialVariationKey = target.variationKey;
+        refreshStandardMaterialCards();
+    });
 
     const body = document.createElement("div");
     body.className = "var-material-card__body";
 
-    const pickerWrap = document.createElement("div");
-    const pickerLabel = document.createElement("span");
-    pickerLabel.className = "var-material-picker-label";
-    pickerLabel.textContent = "Raw Materials for " + target.label;
-
-    const checkboxBox = document.createElement("div");
-    checkboxBox.className = "material-options";
-
     const assignedWrap = document.createElement("div");
     assignedWrap.className = "var-material-assigned";
 
-    function updateCount() {
-        const n = varMatMap.size;
-        countBadge.textContent = n === 0 ? "No materials" : (n === 1 ? "1 material" : n + " materials");
-    }
-
-    function renderAssignedSubcards() {
-        assignedWrap.replaceChildren();
-        updateCount();
-
+    if (varMatMap.size === 0) {
+        const empty = document.createElement("p");
+        empty.className = "text-muted mb-0";
+        empty.style.fontSize = "0.75rem";
+        empty.textContent = isSelected
+            ? "Tick raw materials on the left to assign them to " + target.label + "."
+            : "Click this variation, then tick raw materials on the left.";
+        assignedWrap.appendChild(empty);
+    } else {
         rawMaterials.forEach(function (material) {
             const matId = String(material.id);
             if (!varMatMap.has(matId)) return;
@@ -1132,57 +1211,21 @@ function renderVariationMaterialCard(target) {
         });
     }
 
-    if (rawMaterials.length === 0) {
-        const emptyMat = document.createElement("p");
-        emptyMat.className = "text-muted mb-0";
-        emptyMat.textContent = "No raw materials available.";
-        checkboxBox.appendChild(emptyMat);
-    } else {
-        rawMaterials.forEach(function (material) {
-            const matId = String(material.id);
-            const label = document.createElement("label");
-            label.className = "material-option";
-
-            const checkbox = document.createElement("input");
-            checkbox.type = "checkbox";
-            checkbox.className = "form-check-input";
-            checkbox.value = matId;
-            checkbox.id = "var-mat-chk-" + safeVarId + "-" + matId.replace(/[^a-zA-Z0-9_-]/g, "-");
-            checkbox.checked = varMatMap.has(matId);
-            checkbox.addEventListener("change", function () {
-                if (checkbox.checked) {
-                    if (!varMatMap.has(matId)) {
-                        varMatMap.set(matId, [{
-                            color: material.colors.length === 1 ? material.colors[0].name : "",
-                            quantity: "0"
-                        }]);
-                    }
-                } else {
-                    varMatMap.delete(matId);
-                }
-                renderAssignedSubcards();
-            });
-
-            const text = document.createElement("span");
-            text.textContent = material.name;
-            label.htmlFor = checkbox.id;
-            label.append(checkbox, text);
-            checkboxBox.appendChild(label);
-        });
-    }
-
-    pickerWrap.append(pickerLabel, checkboxBox);
-    body.append(pickerWrap, assignedWrap);
+    body.appendChild(assignedWrap);
     card.append(head, body);
-    renderAssignedSubcards();
     return card;
 }
 
 function refreshStandardMaterialCards() {
     if (!materialRequirements || isCustomizableMode()) return;
+    const targets = getVariationMaterialTargets();
+    if (!targets.some(function (t) { return t.variationKey === activeMaterialVariationKey; })) {
+        activeMaterialVariationKey = targets[0] ? targets[0].variationKey : "";
+    }
+
+    renderLeftRawMaterialCheckboxes();
     materialRequirements.replaceChildren();
 
-    const targets = getVariationMaterialTargets();
     if (targets.length === 0) {
         const empty = document.createElement("p");
         empty.className = "text-muted mb-0";
@@ -1207,6 +1250,68 @@ function getYarnMaterials() {
         return cat.includes("yarn") || name.includes("yarn");
     });
     return yarnMatches.length > 0 ? yarnMatches : rawMaterials;
+}
+
+function getOtherRawMaterials() {
+    const yarnIds = new Set(getYarnMaterials().map(function (m) { return String(m.id); }));
+    return rawMaterials.filter(function (material) {
+        return !yarnIds.has(String(material.id));
+    });
+}
+
+function renderCustomOtherMaterialsOptions() {
+    if (!customOtherMaterialsOptions) return;
+    customOtherMaterialsOptions.replaceChildren();
+
+    const others = getOtherRawMaterials();
+    if (others.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "text-muted mb-0";
+        empty.textContent = "No other raw materials available.";
+        customOtherMaterialsOptions.appendChild(empty);
+        updateSelectAllState(customOtherSelectAll, 0, 0);
+        return;
+    }
+
+    let checkedCount = 0;
+    others.forEach(function (material) {
+        const id = String(material.id);
+        const label = document.createElement("label");
+        label.className = "material-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "form-check-input";
+        checkbox.value = id;
+        checkbox.id = "custom-other-mat-" + id.replace(/[^a-zA-Z0-9_-]/g, "-");
+        checkbox.checked = selectedCustomOtherMaterials.has(id);
+        if (checkbox.checked) checkedCount += 1;
+
+        checkbox.addEventListener("change", function () {
+            if (checkbox.checked) {
+                if (!selectedCustomOtherMaterials.has(id)) {
+                    selectedCustomOtherMaterials.set(id, {
+                        color: material.colors.length === 1 ? material.colors[0].name : "",
+                        quantity: "0"
+                    });
+                }
+            } else {
+                selectedCustomOtherMaterials.delete(id);
+            }
+            const nextCount = customOtherMaterialsOptions.querySelectorAll('input[type="checkbox"]:checked').length;
+            updateSelectAllState(customOtherSelectAll, others.length, nextCount);
+            renderCustomPartQuantities();
+        });
+
+        const text = document.createElement("span");
+        text.textContent = material.name;
+
+        label.htmlFor = checkbox.id;
+        label.append(checkbox, text);
+        customOtherMaterialsOptions.appendChild(label);
+    });
+
+    updateSelectAllState(customOtherSelectAll, others.length, checkedCount);
 }
 
 function updateSelectAllState(selectAllCheckbox, totalCount, selectedCount) {
@@ -1331,57 +1436,156 @@ function renderCustomPartQuantities() {
         empty.className = "text-muted mb-0";
         empty.textContent = "Add Customizable Parts on the PRODUCT tab to set quantity per part.";
         customMaterialRequirements.appendChild(empty);
-        return;
-    }
+    } else {
+        const selectedYarns = getYarnMaterials().filter(function (m) {
+            return selectedCustomYarns.has(String(m.id));
+        });
+        const firstYarn = selectedYarns[0] || getYarnMaterials()[0] || null;
+        const unit = firstYarn ? (getMaterialUnit(firstYarn, "") || firstYarn.unit || "") : "";
 
-    const selectedYarns = getYarnMaterials().filter(function (m) {
-        return selectedCustomYarns.has(String(m.id));
-    });
-    const firstYarn = selectedYarns[0] || getYarnMaterials()[0] || null;
-    const unit = firstYarn ? (getMaterialUnit(firstYarn, "") || firstYarn.unit || "") : "";
+        const card = document.createElement("div");
+        card.className = "material-requirement-card";
 
-    const card = document.createElement("div");
-    card.className = "material-requirement-card";
+        const rowList = document.createElement("div");
+        rowList.className = "material-requirement-rows";
 
-    const rowList = document.createElement("div");
-    rowList.className = "material-requirement-rows";
+        parts.forEach(function (partName, idx) {
+            const key = partName.toLowerCase();
+            const row = document.createElement("div");
+            row.className = "custom-part-qty-row";
 
-    parts.forEach(function (partName, idx) {
-        const key = partName.toLowerCase();
-        const row = document.createElement("div");
-        row.className = "custom-part-qty-row";
+            const label = document.createElement("label");
+            label.className = "custom-part-qty-name";
+            const inputId = "custom-part-qty-" + idx;
+            label.htmlFor = inputId;
+            label.textContent = partName;
 
-        const label = document.createElement("label");
-        label.className = "custom-part-qty-name";
-        const inputId = "custom-part-qty-" + idx;
-        label.htmlFor = inputId;
-        label.textContent = partName;
+            const qtyWrap = document.createElement("div");
+            qtyWrap.className = "material-quantity-row";
 
-        const qtyWrap = document.createElement("div");
-        qtyWrap.className = "material-quantity-row";
+            const input = document.createElement("input");
+            input.type = "number";
+            input.className = "form-control";
+            input.id = inputId;
+            input.min = "0";
+            input.step = "any";
+            input.value = customPartQuantities.has(key) ? String(customPartQuantities.get(key)) : "0";
+            input.addEventListener("input", function () {
+                customPartQuantities.set(key, input.value);
+            });
 
-        const input = document.createElement("input");
-        input.type = "number";
-        input.className = "form-control";
-        input.id = inputId;
-        input.min = "0";
-        input.step = "any";
-        input.value = customPartQuantities.has(key) ? String(customPartQuantities.get(key)) : "0";
-        input.addEventListener("input", function () {
-            customPartQuantities.set(key, input.value);
+            const unitSpan = document.createElement("span");
+            unitSpan.className = "material-unit" + (unit ? "" : " is-missing");
+            unitSpan.textContent = unit || "No unit";
+
+            qtyWrap.append(input, unitSpan);
+            row.append(label, qtyWrap);
+            rowList.appendChild(row);
         });
 
-        const unitSpan = document.createElement("span");
-        unitSpan.className = "material-unit" + (unit ? "" : " is-missing");
-        unitSpan.textContent = unit || "No unit";
+        card.appendChild(rowList);
+        customMaterialRequirements.appendChild(card);
+    }
 
-        qtyWrap.append(input, unitSpan);
-        row.append(label, qtyWrap);
-        rowList.appendChild(row);
+    // Render cards for checked Other Raw Materials (non-yarn)
+    const selectedOthers = getOtherRawMaterials().filter(function (m) {
+        return selectedCustomOtherMaterials.has(String(m.id));
     });
 
-    card.appendChild(rowList);
-    customMaterialRequirements.appendChild(card);
+    if (selectedOthers.length > 0) {
+        const heading = document.createElement("div");
+        heading.className = "custom-other-section-title";
+        heading.textContent = "Other Raw Materials";
+        customMaterialRequirements.appendChild(heading);
+
+        selectedOthers.forEach(function (material) {
+            const matId = String(material.id);
+            const state = selectedCustomOtherMaterials.get(matId) || { color: "", quantity: "0" };
+            const safeId = matId.replace(/[^a-zA-Z0-9_-]/g, "-");
+
+            const otherCard = document.createElement("div");
+            otherCard.className = "material-requirement-card";
+
+            const header = document.createElement("div");
+            header.className = "material-requirement-header";
+            const nameEl = document.createElement("span");
+            nameEl.className = "material-requirement-name";
+            nameEl.textContent = material.name;
+            header.appendChild(nameEl);
+
+            const row = document.createElement("div");
+            row.className = "custom-other-mat-row";
+
+            // Color / Variation dropdown
+            const colorField = document.createElement("div");
+            colorField.className = "material-requirement-field";
+            const colorLabel = document.createElement("label");
+            colorLabel.className = "form-label";
+            colorLabel.htmlFor = "custom-other-color-" + safeId;
+            colorLabel.textContent = "Color / Variation";
+            const colorSelect = document.createElement("select");
+            colorSelect.className = "form-select material-requirement-color";
+            colorSelect.id = colorLabel.htmlFor;
+
+            if (material.colors.length === 0) {
+                colorSelect.appendChild(new Option("No variation", ""));
+                colorSelect.disabled = true;
+            } else {
+                const placeholder = new Option("Select Variation", "");
+                placeholder.disabled = true;
+                colorSelect.appendChild(placeholder);
+                material.colors.forEach(function (c) {
+                    colorSelect.appendChild(new Option(c.name, c.name));
+                });
+                colorSelect.value = state.color || "";
+            }
+            colorField.append(colorLabel, colorSelect);
+
+            // Quantity + unit
+            const qtyField = document.createElement("div");
+            qtyField.className = "material-requirement-field";
+            const qtyLabel = document.createElement("label");
+            qtyLabel.className = "form-label";
+            qtyLabel.htmlFor = "custom-other-qty-" + safeId;
+            qtyLabel.textContent = "Quantity";
+
+            const qtyRow = document.createElement("div");
+            qtyRow.className = "material-quantity-row";
+            const qtyInput = document.createElement("input");
+            qtyInput.type = "number";
+            qtyInput.className = "form-control";
+            qtyInput.id = qtyLabel.htmlFor;
+            qtyInput.min = "0";
+            qtyInput.step = "any";
+            qtyInput.value = String(state.quantity);
+
+            const unitSpan = document.createElement("span");
+            unitSpan.className = "material-unit";
+            function syncUnit() {
+                const u = getMaterialUnit(material, colorSelect.value);
+                unitSpan.textContent = u || "No unit";
+                unitSpan.classList.toggle("is-missing", !u);
+            }
+            syncUnit();
+
+            colorSelect.addEventListener("change", function () {
+                state.color = colorSelect.value;
+                selectedCustomOtherMaterials.set(matId, state);
+                syncUnit();
+            });
+            qtyInput.addEventListener("input", function () {
+                state.quantity = qtyInput.value;
+                selectedCustomOtherMaterials.set(matId, state);
+            });
+
+            qtyRow.append(qtyInput, unitSpan);
+            qtyField.append(qtyLabel, qtyRow);
+
+            row.append(colorField, qtyField);
+            otherCard.append(header, row);
+            customMaterialRequirements.appendChild(otherCard);
+        });
+    }
 }
 
 function renderCustomYarnOptions() {
@@ -1396,6 +1600,8 @@ function renderCustomYarnOptions() {
         customYarnOptions.appendChild(empty);
         updateSelectAllState(customYarnSelectAll, 0, 0);
         renderCustomColorOptions();
+        renderCustomOtherMaterialsOptions();
+        renderCustomPartQuantities();
         return;
     }
 
@@ -1432,7 +1638,25 @@ function renderCustomYarnOptions() {
 
     updateSelectAllState(customYarnSelectAll, yarns.length, checkedCount);
     renderCustomColorOptions();
+    renderCustomOtherMaterialsOptions();
     renderCustomPartQuantities();
+}
+
+if (customOtherSelectAll) {
+    customOtherSelectAll.addEventListener("change", function () {
+        const others = getOtherRawMaterials();
+        selectedCustomOtherMaterials.clear();
+        if (customOtherSelectAll.checked) {
+            others.forEach(function (m) {
+                selectedCustomOtherMaterials.set(String(m.id), {
+                    color: m.colors.length === 1 ? m.colors[0].name : "",
+                    quantity: "0"
+                });
+            });
+        }
+        renderCustomOtherMaterialsOptions();
+        renderCustomPartQuantities();
+    });
 }
 
 if (customYarnSelectAll) {
@@ -1634,6 +1858,24 @@ function collectMaterialRequirements(productId) {
             }
         });
 
+        // Include checked Other Raw Materials (non-yarn)
+        getOtherRawMaterials().forEach(function (material) {
+            const matId = String(material.id);
+            if (!selectedCustomOtherMaterials.has(matId)) return;
+            const entry = selectedCustomOtherMaterials.get(matId) || { color: "", quantity: "0" };
+            const color = entry.color ? String(entry.color).trim() : "";
+            const qty = Number(entry.quantity);
+            const resolvedQty = Number.isFinite(qty) && qty >= 0 ? Math.round(qty * 100) / 100 : 0;
+            rows.push({
+                product_id: productId,
+                material_id: matId,
+                material_name: material.name,
+                color: color || null,
+                quantity_required: resolvedQty,
+                unit: getMaterialUnit(material, color) || "pcs"
+            });
+        });
+
         return rows;
     }
 
@@ -1718,9 +1960,15 @@ async function syncMaterialsRequirements(productId) {
         const err = await getResponseError(insertResponse);
         const missing = String(err.message || "").match(/Could not find the '([^']+)' column/i);
         if (missing && attemptPayload.some(function (r) { return Object.prototype.hasOwnProperty.call(r, missing[1]); })) {
+            const missingCol = missing[1];
             attemptPayload = attemptPayload.map(function (r) {
                 const copy = { ...r };
-                delete copy[missing[1]];
+                // Preserve per-variation assignment in material_name when DB lacks variation_name column
+                if (missingCol === "variation_name" && copy.variation_name && copy.material_name) {
+                    const cleanName = String(copy.material_name).replace(/\s*\[[^\]]+\]\s*$/, "").trim();
+                    copy.material_name = cleanName + " [" + String(copy.variation_name).trim() + "]";
+                }
+                delete copy[missingCol];
                 return copy;
             });
             continue;
@@ -1734,8 +1982,10 @@ async function syncMaterialsRequirements(productId) {
 async function loadProductMaterialRequirements(productId, requestGeneration) {
     materialRequirementValues.clear();
     variationMaterialMap.clear();
+    activeMaterialVariationKey = "";
     selectedCustomYarns.clear();
     selectedCustomColors.clear();
+    selectedCustomOtherMaterials.clear();
     customPartQuantities.clear();
     if (materialRequirements) {
         materialRequirements.replaceChildren();
@@ -1764,34 +2014,79 @@ async function loadProductMaterialRequirements(productId, requestGeneration) {
 
     const targets = getVariationMaterialTargets();
     const defaultVarKey = targets[0] ? targets[0].variationKey : "";
+    const yarnIdSet = new Set(getYarnMaterials().map(function (m) { return String(m.id); }));
+    let savedCustomYarnTotalQty = 0;
 
     if (Array.isArray(rows) && rows.length > 0) {
         rows.forEach(function (row) {
+            const rawMatName = String(row.material_name || "");
+            const tagMatch = rawMatName.match(/\s*\[([^\]]+)\]\s*$/);
+            const parsedVarName = (row.variation_name && String(row.variation_name).trim())
+                || (tagMatch ? tagMatch[1].trim() : "");
+            const baseMatName = tagMatch ? rawMatName.replace(/\s*\[[^\]]+\]\s*$/, "").trim() : rawMatName.trim();
+
             const matchedMaterial = rawMaterials.find(function (m) {
                 return String(m.id) === String(row.material_id) ||
-                    m.name.toLowerCase() === String(row.material_name || "").toLowerCase();
+                    m.name.toLowerCase() === baseMatName.toLowerCase();
             });
             const matKey = matchedMaterial ? String(matchedMaterial.id) : String(row.material_id);
-            selectedCustomYarns.add(matKey);
-            if (row.color && String(row.color).trim()) {
-                selectedCustomColors.add(String(row.color).trim());
-            }
-
-            const varKey = row.variation_name && String(row.variation_name).trim()
-                ? String(row.variation_name).trim().toLowerCase()
-                : defaultVarKey;
-            if (varKey) {
-                const varMatMap = getOrCreateVariationMaterials(varKey);
-                const list = varMatMap.get(matKey) || [];
-                list.push({
-                    color: row.color || "",
+            if (yarnIdSet.has(matKey)) {
+                selectedCustomYarns.add(matKey);
+                if (row.color && String(row.color).trim()) {
+                    selectedCustomColors.add(String(row.color).trim());
+                }
+                const qNum = Number(row.quantity_required);
+                if (Number.isFinite(qNum) && qNum > savedCustomYarnTotalQty) {
+                    savedCustomYarnTotalQty = qNum;
+                }
+            } else {
+                selectedCustomOtherMaterials.set(matKey, {
+                    color: row.color ? String(row.color).trim() : "",
                     quantity: row.quantity_required !== null && row.quantity_required !== undefined
                         ? String(row.quantity_required)
                         : "0"
                 });
+            }
+
+            const entryObj = {
+                color: row.color || "",
+                quantity: row.quantity_required !== null && row.quantity_required !== undefined
+                    ? String(row.quantity_required)
+                    : "0"
+            };
+
+            if (parsedVarName) {
+                const varKey = parsedVarName.toLowerCase();
+                const varMatMap = getOrCreateVariationMaterials(varKey);
+                const list = varMatMap.get(matKey) || [];
+                list.push(entryObj);
+                varMatMap.set(matKey, list);
+            } else if (targets.length > 0) {
+                // Legacy row without variation tag: assign to all variations so none are left blank
+                targets.forEach(function (t) {
+                    const varMatMap = getOrCreateVariationMaterials(t.variationKey);
+                    const list = varMatMap.get(matKey) || [];
+                    list.push({ ...entryObj });
+                    varMatMap.set(matKey, list);
+                });
+            } else if (defaultVarKey) {
+                const varMatMap = getOrCreateVariationMaterials(defaultVarKey);
+                const list = varMatMap.get(matKey) || [];
+                list.push(entryObj);
                 varMatMap.set(matKey, list);
             }
         });
+    }
+
+    // Restore per-part yarn quantities for customizable products
+    if (savedCustomYarnTotalQty > 0) {
+        const customParts = getCurrentCustomPartNames();
+        if (customParts.length > 0) {
+            const perPart = Math.max(1, Math.round((savedCustomYarnTotalQty / customParts.length) * 100) / 100);
+            customParts.forEach(function (partName) {
+                customPartQuantities.set(partName.toLowerCase(), String(perPart));
+            });
+        }
     }
 
     refreshStandardMaterialCards();
@@ -2532,8 +2827,10 @@ function resetProductForm() {
     materialRequirementsLoadPromise = Promise.resolve();
     materialRequirementValues.clear();
     variationMaterialMap.clear();
+    activeMaterialVariationKey = "";
     selectedCustomYarns.clear();
     selectedCustomColors.clear();
+    selectedCustomOtherMaterials.clear();
     customPartQuantities.clear();
     productForm.reset();
     if (bulkVariationQty) bulkVariationQty.value = "";
@@ -2842,6 +3139,9 @@ async function saveProduct(event) {
         if (typeof window.refreshLowStockAlerts === "function") {
             window.refreshLowStockAlerts();
         }
+        if (EMBED_EDIT_ID) {
+            embedDidSave = true;
+        }
         productDialog.close();
         showMessage(pageMessage, isEdit ? "Product updated successfully." : "Product saved successfully.", true);
 
@@ -3139,5 +3439,41 @@ document.addEventListener("keydown", function (event) {
 window.addEventListener("resize", closeRowMenu);
 window.addEventListener("scroll", closeRowMenu, true);
 
-loadProducts();
+const EMBED_EDIT_ID = new URLSearchParams(window.location.search).get("embedEdit");
+let embedDidSave = false;
+
+if (EMBED_EDIT_ID) {
+    document.body.classList.add("is-embed-edit");
+    productDialog.addEventListener("close", function () {
+        if (window.parent && window.parent !== window) {
+            window.parent.postMessage({
+                type: "minilikha:embed-product-close",
+                saved: embedDidSave
+            }, "*");
+        }
+    });
+}
+
 rawMaterialsLoadPromise = loadRawMaterials();
+const productsInitPromise = loadProducts();
+
+if (EMBED_EDIT_ID) {
+    Promise.all([productsInitPromise, rawMaterialsLoadPromise]).then(function () {
+        const target = findProduct(EMBED_EDIT_ID);
+        if (target) {
+            openEditDialog(target);
+        } else if (window.parent && window.parent !== window) {
+            window.parent.postMessage({
+                type: "minilikha:embed-product-close",
+                saved: false
+            }, "*");
+        }
+    }).catch(function () {
+        if (window.parent && window.parent !== window) {
+            window.parent.postMessage({
+                type: "minilikha:embed-product-close",
+                saved: false
+            }, "*");
+        }
+    });
+}

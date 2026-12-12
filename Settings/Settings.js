@@ -43,9 +43,46 @@ function showError(msg) {
 }
 
 /* ---------- Profile ---------- */
+function syncTopbarAvatar(staff) {
+  const name = (staff?.full_name || '').trim() || staff?.email || 'Staff Account';
+  const imageUrl = staff?.staff_image || '';
+  try {
+    if (imageUrl) localStorage.setItem('userAvatarUrl', imageUrl);
+    else localStorage.removeItem('userAvatarUrl');
+  } catch {
+    // ignore storage error
+  }
+  const topProfile = document.getElementById('profileIcon');
+  if (!topProfile) return;
+  if (imageUrl) {
+    const img = document.createElement('img');
+    img.src = imageUrl;
+    img.alt = name;
+    topProfile.replaceChildren(img);
+  } else {
+    topProfile.textContent = initialsOf(name) || 'U';
+  }
+}
+
 function renderProfile(staff) {
   const name = (staff.full_name || '').trim() || staff.email || 'Staff Account';
-  $('profile-avatar').textContent = initialsOf(name) || 'U';
+  const avatarEl = $('profile-avatar');
+  const removeBtn = $('profile-photo-remove');
+  const uploadLbl = $('profile-photo-upload-label');
+
+  if (staff.staff_image) {
+    const img = document.createElement('img');
+    img.src = staff.staff_image;
+    img.alt = name;
+    avatarEl.replaceChildren(img);
+    if (removeBtn) removeBtn.hidden = false;
+    if (uploadLbl) uploadLbl.textContent = 'Change Photo';
+  } else {
+    avatarEl.textContent = initialsOf(name) || 'U';
+    if (removeBtn) removeBtn.hidden = true;
+    if (uploadLbl) uploadLbl.textContent = 'Upload Photo';
+  }
+
   $('profile-name').textContent = name;
   $('profile-email').textContent = staff.email || '';
   const roleBadge = $('profile-role');
@@ -54,7 +91,120 @@ function renderProfile(staff) {
   }
   $('history-name').textContent = 'Recent sign-ins for ' + name;
   $('history-email').textContent = staff.email || '';
+  syncTopbarAvatar(staff);
 }
+
+function resizeProfilePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+        const sx = ((img.naturalWidth || img.width) - minSide) / 2;
+        const sy = ((img.naturalHeight || img.height) - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.88));
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not read the selected image file.'));
+    };
+    img.src = url;
+  });
+}
+
+async function handleProfilePhotoChange(event) {
+  const input = event.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+  input.value = '';
+
+  if (!currentStaff) {
+    showError('No active account session found. Please sign in first.');
+    return;
+  }
+  if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
+    showError('Please choose a PNG, JPG, WEBP, or GIF image.');
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    showError('Profile photo must be 5 MB or smaller.');
+    return;
+  }
+
+  showError('');
+  const uploadLbl = $('profile-photo-upload-label');
+  if (uploadLbl) uploadLbl.textContent = 'Uploading…';
+
+  try {
+    const dataUrl = await resizeProfilePhoto(file);
+    const { data, error } = await supabase
+      .from(STAFF_TABLE)
+      .update({ staff_image: dataUrl, updated_at: new Date().toISOString() })
+      .eq('staff_id', currentStaff.staff_id)
+      .select(STAFF_AUTH_COLUMNS)
+      .single();
+
+    if (error) throw error;
+
+    currentStaff = data || { ...currentStaff, staff_image: dataUrl };
+    if (currentSession) {
+      currentSession = { ...currentSession, staff_image: currentStaff.staff_image };
+      setSession(currentSession);
+    }
+    renderProfile(currentStaff);
+  } catch (err) {
+    console.error('Failed to upload profile photo:', err);
+    showError("Couldn't save profile photo: " + (err.message || 'Database error'));
+    renderProfile(currentStaff);
+  }
+}
+
+async function handleProfilePhotoRemove() {
+  if (!currentStaff) return;
+  showError('');
+  const removeBtn = $('profile-photo-remove');
+  if (removeBtn) removeBtn.disabled = true;
+
+  try {
+    const { data, error } = await supabase
+      .from(STAFF_TABLE)
+      .update({ staff_image: null, updated_at: new Date().toISOString() })
+      .eq('staff_id', currentStaff.staff_id)
+      .select(STAFF_AUTH_COLUMNS)
+      .single();
+
+    if (error) throw error;
+
+    currentStaff = data || { ...currentStaff, staff_image: null };
+    if (currentSession) {
+      currentSession = { ...currentSession, staff_image: null };
+      setSession(currentSession);
+    }
+    renderProfile(currentStaff);
+  } catch (err) {
+    console.error('Failed to remove profile photo:', err);
+    showError("Couldn't remove profile photo: " + (err.message || 'Database error'));
+  } finally {
+    if (removeBtn) removeBtn.disabled = false;
+  }
+}
+
+const photoInput = $('profile-photo-input');
+if (photoInput) photoInput.addEventListener('change', handleProfilePhotoChange);
+const photoRemoveBtn = $('profile-photo-remove');
+if (photoRemoveBtn) photoRemoveBtn.addEventListener('click', handleProfilePhotoRemove);
 
 function fillForm(staff) {
   const { firstName, lastName } = splitFullName(staff.full_name);

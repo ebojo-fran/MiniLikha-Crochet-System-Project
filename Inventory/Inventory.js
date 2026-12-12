@@ -177,6 +177,9 @@ function normalizeFinishedGoods(rows, products) {
       sku: String(product.product_sku || productId),
       name: String(product.product_name || `Product ${productId}`),
       type: String(product.product_category || 'Uncategorized'),
+      image: product.product_image || null,
+      price: product.product_price != null ? Number(product.product_price) : 0,
+      description: String(product.product_description || ''),
       status: String(product.product_status || 'Active'),
       customizable: Boolean(product.customizable),
       minStock: Number(product.lowstock_thereshold) || 0,
@@ -378,19 +381,35 @@ function renderTabs() {
 
   const head = $('#inventoryHead');
   if (!isSuppliers) {
-    head.innerHTML = `
-      <tr>
-        <th id="thId" class="text-left">${isProductSection() ? 'SKU' : 'Material SKU'}</th>
-        <th class="text-center">Image</th>
-        <th id="thName" class="text-left">${isProductSection() ? 'Product' : 'Materials'}</th>
-        <th class="text-left">Category</th>
-        ${isMaterials ? '<th class="text-right">Price</th>' : ''}
-        <th class="text-left">Variations</th>
-        <th class="text-right">Stock</th>
-        <th class="text-center">Status</th>
-        <th class="text-center">Level</th>
-        <th class="text-center">${isMaterials ? '<span class="visually-hidden">Actions</span>' : 'Action'}</th>
-      </tr>`;
+    const isFinished = state.section === 'finished';
+    if (isFinished) {
+      head.innerHTML = `
+        <tr>
+          <th id="thId" class="text-left">Product SKU</th>
+          <th id="thName" class="text-left">Product</th>
+          <th class="text-left">Category</th>
+          <th class="text-center">Image</th>
+          <th class="text-left">Variations</th>
+          <th class="text-right">Stock</th>
+          <th class="text-center">Status</th>
+          <th class="text-center">Level</th>
+          <th class="text-center"><span class="visually-hidden">Actions</span></th>
+        </tr>`;
+    } else {
+      head.innerHTML = `
+        <tr>
+          <th id="thId" class="text-left">${isProductSection() ? 'Product SKU' : 'Material SKU'}</th>
+          <th class="text-center">Image</th>
+          <th id="thName" class="text-left">${isProductSection() ? 'Product' : 'Materials'}</th>
+          <th class="text-left">Category</th>
+          ${isMaterials ? '<th class="text-right">Price</th>' : ''}
+          <th class="text-left">Variations</th>
+          <th class="text-right">Stock</th>
+          <th class="text-center">Status</th>
+          <th class="text-center">Level</th>
+          <th class="text-center"><span class="visually-hidden">Actions</span></th>
+        </tr>`;
+    }
   }
 }
 
@@ -570,34 +589,49 @@ function renderTable() {
 
     const trs = rows.map(({ variation, index }, rowIndex) => {
       const minimum = variationThreshold(owner, variation);
-      const image = isMaterial ? (owner.item.image || variation.image) : (variation.image || owner.item.image);
+      const isCustomized = state.section === 'customized';
+      const image = (isMaterial || isCustomized)
+        ? (owner.item.image || variation.image)
+        : (variation.image || owner.item.image);
       const thumb = image
-        ? `<img class="variation-thumb" src="${escapeHtml(image)}" alt="${escapeHtml(isMaterial ? owner.item.name : variation.name)}">`
+        ? `<img class="variation-thumb" src="${escapeHtml(image)}" alt="${escapeHtml((isMaterial || isCustomized) ? owner.item.name : variation.name)}">`
         : `<span class="variation-thumb variation-thumb-empty" aria-hidden="true">${EMPTY_IMG_ICON}</span>`;
 
       const rowClasses = [];
       if (rowIndex > 0) rowClasses.push('row-extra');
       else if (groupIndex > 0) rowClasses.push('row-group-start');
 
-      const leadingCells = isMaterial
-        ? (rowIndex === 0
+      let leadingCells = '';
+      if (isMaterial) {
+        leadingCells = rowIndex === 0
           ? `
           <td class="mono cell-group-lead" rowspan="${rows.length}">${escapeHtml(displayId)}</td>
           <td class="text-center cell-group-lead" rowspan="${rows.length}">${thumb}</td>
           <td class="name cell-group-lead" rowspan="${rows.length}">${escapeHtml(owner.item.name)}</td>
           <td class="cell-group-lead" rowspan="${rows.length}">${category}</td>
           <td class="text-right num cell-group-lead" rowspan="${rows.length}">${escapeHtml(formatMaterialPrice(owner.item.price))}</td>`
-          : '')
-        : `
-          <td class="mono">${escapeHtml(displayId)}</td>
-          <td class="text-center">${thumb}</td>
-          <td class="name">${escapeHtml(owner.item.name)}</td>
-          <td>${category}</td>`;
+          : '';
+      } else if (isCustomized) {
+        leadingCells = rowIndex === 0
+          ? `
+          <td class="mono cell-group-lead" rowspan="${rows.length}">${escapeHtml(displayId)}</td>
+          <td class="text-center cell-group-lead" rowspan="${rows.length}">${thumb}</td>
+          <td class="name cell-group-lead" rowspan="${rows.length}">${escapeHtml(owner.item.name)}</td>
+          <td class="cell-group-lead" rowspan="${rows.length}">${category}</td>`
+          : '';
+      } else {
+        // Pre-Made Goods: SKU, Product Name, Category grouped once; Image per variation right before Variations
+        leadingCells = rowIndex === 0
+          ? `
+          <td class="mono cell-group-lead" rowspan="${rows.length}">${escapeHtml(displayId)}</td>
+          <td class="name cell-group-lead" rowspan="${rows.length}">${escapeHtml(owner.item.name)}</td>
+          <td class="cell-group-lead" rowspan="${rows.length}">${category}</td>
+          <td class="text-center">${thumb}</td>`
+          : `
+          <td class="text-center">${thumb}</td>`;
+      }
 
-      const actionButtons = isMaterial
-        ? `<button type="button" class="icon-btn kebab-btn" data-action="material-menu" data-owner="${escapeHtml(id)}" data-index="${index}" aria-haspopup="menu" aria-expanded="false" title="Actions" aria-label="Actions for ${escapeHtml(variation.name)}">${ICON_KEBAB}</button>`
-        : `<button class="icon-btn edit" data-action="edit" data-owner="${escapeHtml(id)}" data-index="${index}" title="Edit ${escapeHtml(variation.name)}" aria-label="Edit ${escapeHtml(variation.name)}">${ICON_EDIT}</button>
-              <button class="icon-btn remove" data-action="remove" data-owner="${escapeHtml(id)}" data-index="${index}" title="Remove ${escapeHtml(variation.name)}" aria-label="Remove ${escapeHtml(variation.name)}">${ICON_TRASH}</button>`;
+      const actionButtons = `<button type="button" class="icon-btn kebab-btn" data-action="material-menu" data-owner="${escapeHtml(id)}" data-index="${index}" aria-haspopup="menu" aria-expanded="false" title="Actions" aria-label="Actions for ${escapeHtml(variation.name)}">${ICON_KEBAB}</button>`;
 
       const badge = getInventoryBadge({
         stock: variation.stock,
@@ -938,21 +972,319 @@ function findOwner(id) {
 /* ----------------------------- Modals ------------------------------ */
 const editModal = $('#editModal');
 const removeModal = $('#removeModal');
+const editVarTabs = $('#editVarTabs');
+const editVarPaneProduct = $('#editVarPaneProduct');
+const editVarPaneMaterials = $('#editVarPaneMaterials');
+const editVarImageField = $('#editVarImageField');
+const editVarImageInput = $('#editVarImageInput');
+const editVarImagePreview = $('#editVarImagePreview');
+const editVarImagePlaceholder = $('#editVarImagePlaceholder');
+const editStockField = $('#editStockField');
+const editVarMaterialOptions = $('#editVarMaterialOptions');
+const editVarMaterialCards = $('#editVarMaterialCards');
+const editVarMatHint = $('#editVarMatHint');
+
+let editVarPendingImageData = null; // null = keep existing; string = new data URL
+let editVarMaterialsMap = new Map(); // materialId -> Array<{ color, quantity }>
+let editVarOtherRows = []; // other variations' rows in materials_required to preserve on save
+
+function setEditVarTab(tabName) {
+  const isMaterials = tabName === 'materials';
+  if (editVarPaneProduct) editVarPaneProduct.hidden = isMaterials;
+  if (editVarPaneMaterials) editVarPaneMaterials.hidden = !isMaterials;
+  document.querySelectorAll('#editVarTabs .inv-dialog-tab').forEach(btn => {
+    const active = btn.dataset.editTab === tabName;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+}
+
+if (editVarTabs) {
+  editVarTabs.addEventListener('click', event => {
+    const btn = event.target.closest('button[data-edit-tab]');
+    if (!btn) return;
+    setEditVarTab(btn.dataset.editTab);
+  });
+}
+
+if (editVarImageInput) {
+  editVarImageInput.addEventListener('change', () => {
+    const file = editVarImageInput.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      editVarPendingImageData = String(reader.result || '');
+      if (editVarImagePreview) {
+        editVarImagePreview.src = editVarPendingImageData;
+        editVarImagePreview.hidden = false;
+      }
+      if (editVarImagePlaceholder) editVarImagePlaceholder.hidden = true;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function getRawMaterialColorsForEdit(mat) {
+  return (mat.variations || []).map(v => String(v.name || '').trim()).filter(Boolean);
+}
+
+function renderEditVarMaterialOptions() {
+  if (!editVarMaterialOptions) return;
+  editVarMaterialOptions.replaceChildren();
+
+  if (!state.materials.length) {
+    editVarMaterialOptions.innerHTML = '<p class="muted-sm">No raw materials available.</p>';
+    return;
+  }
+
+  state.materials.forEach(mat => {
+    const matId = String(mat.id);
+    const label = document.createElement('label');
+    label.className = 'inv-mat-option';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = editVarMaterialsMap.has(matId);
+    cb.addEventListener('change', () => {
+      if (cb.checked) {
+        if (!editVarMaterialsMap.has(matId)) {
+          const colors = getRawMaterialColorsForEdit(mat);
+          editVarMaterialsMap.set(matId, [{ color: colors.length === 1 ? colors[0] : '', quantity: '1' }]);
+        }
+      } else {
+        editVarMaterialsMap.delete(matId);
+      }
+      renderEditVarMaterialCards();
+    });
+    const span = document.createElement('span');
+    span.textContent = mat.name;
+    label.append(cb, span);
+    editVarMaterialOptions.appendChild(label);
+  });
+}
+
+function renderEditVarMaterialCards() {
+  if (!editVarMaterialCards) return;
+  editVarMaterialCards.replaceChildren();
+
+  const selectedMats = state.materials.filter(m => editVarMaterialsMap.has(String(m.id)));
+  if (selectedMats.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'muted-sm';
+    p.textContent = 'Tick raw materials on the left to assign them to this variation.';
+    editVarMaterialCards.appendChild(p);
+    return;
+  }
+
+  selectedMats.forEach(mat => {
+    const matId = String(mat.id);
+    const rowsState = editVarMaterialsMap.get(matId) || [];
+    const colors = getRawMaterialColorsForEdit(mat);
+
+    const card = document.createElement('div');
+    card.className = 'inv-mat-card';
+
+    const head = document.createElement('div');
+    head.className = 'inv-mat-card__head';
+    const title = document.createElement('span');
+    title.className = 'inv-mat-card__name';
+    title.textContent = mat.name;
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'inv-mat-card__add';
+    addBtn.textContent = 'Add Color';
+    head.append(title, addBtn);
+
+    const rowsWrap = document.createElement('div');
+    rowsWrap.className = 'inv-mat-rows';
+
+    function syncRemoveButtons() {
+      rowsWrap.querySelectorAll('.inv-mat-row__rm').forEach(btn => {
+        btn.hidden = rowsState.length <= 1;
+      });
+    }
+
+    function appendRow(rowObj) {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'inv-mat-row';
+
+      const colorWrap = document.createElement('div');
+      colorWrap.className = 'field';
+      const colorLbl = document.createElement('label');
+      colorLbl.textContent = 'Color';
+      const select = document.createElement('select');
+      select.className = 'select input';
+      if (colors.length === 0) {
+        select.appendChild(new Option('No Color', ''));
+        select.disabled = true;
+      } else {
+        const ph = new Option('Select Color', '');
+        ph.disabled = true;
+        select.appendChild(ph);
+        colors.forEach(c => select.appendChild(new Option(c, c)));
+        select.value = rowObj.color || '';
+      }
+      select.addEventListener('change', () => { rowObj.color = select.value; });
+      colorWrap.append(colorLbl, select);
+
+      const qtyWrap = document.createElement('div');
+      qtyWrap.className = 'field';
+      const qtyLbl = document.createElement('label');
+      qtyLbl.textContent = 'Quantity';
+      const qtyInner = document.createElement('div');
+      qtyInner.className = 'inv-mat-row__qty';
+      const qtyInput = document.createElement('input');
+      qtyInput.type = 'number';
+      qtyInput.className = 'input';
+      qtyInput.min = '0';
+      qtyInput.step = '1';
+      qtyInput.value = String(rowObj.quantity ?? '0');
+      qtyInput.addEventListener('input', () => { rowObj.quantity = qtyInput.value; });
+      const unitSpan = document.createElement('span');
+      unitSpan.className = 'inv-mat-row__unit';
+      unitSpan.textContent = mat.unit || 'pcs';
+      qtyInner.append(qtyInput, unitSpan);
+      qtyWrap.append(qtyLbl, qtyInner);
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'inv-mat-row__rm';
+      rmBtn.title = 'Remove color';
+      rmBtn.textContent = '×';
+      rmBtn.addEventListener('click', () => {
+        const idx = rowsState.indexOf(rowObj);
+        if (idx >= 0) rowsState.splice(idx, 1);
+        rowEl.remove();
+        syncRemoveButtons();
+      });
+
+      rowEl.append(colorWrap, qtyWrap, rmBtn);
+      rowsWrap.appendChild(rowEl);
+    }
+
+    addBtn.addEventListener('click', () => {
+      const next = { color: '', quantity: '1' };
+      rowsState.push(next);
+      appendRow(next);
+      syncRemoveButtons();
+    });
+
+    rowsState.forEach(appendRow);
+    syncRemoveButtons();
+
+    card.append(head, rowsWrap);
+    editVarMaterialCards.appendChild(card);
+  });
+}
+
+async function loadVariationMaterialsForEdit(product, variationName) {
+  editVarMaterialsMap = new Map();
+  editVarOtherRows = [];
+  if (editVarMaterialCards) editVarMaterialCards.innerHTML = '<p class="muted-sm">Loading materials…</p>';
+  if (editVarMaterialOptions) editVarMaterialOptions.innerHTML = '';
+
+  const { data, error } = await supabase
+    .from(MATERIALS_REQUIRED_TABLE)
+    .select('requirement_id,product_id,material_id,material_name,color,quantity_required,unit')
+    .eq('product_id', product.productId)
+    .order('requirement_id', { ascending: true });
+
+  if (error) {
+    if (editVarMaterialCards) editVarMaterialCards.innerHTML = '<p class="form-error">Could not load materials.</p>';
+    return;
+  }
+
+  const targetKey = String(variationName || '').trim().toLowerCase();
+  const isCustom = Boolean(product.customizable);
+
+  (data || []).forEach(r => {
+    const rawName = String(r.material_name || '');
+    const m = rawName.match(/\s*\[([^\]]+)\]\s*$/);
+    const taggedVar = m ? m[1].trim().toLowerCase() : '';
+    const belongsToThis = isCustom
+      ? (!taggedVar || taggedVar === targetKey)
+      : (taggedVar === targetKey || !taggedVar);
+
+    if (belongsToThis) {
+      const matId = String(r.material_id);
+      const list = editVarMaterialsMap.get(matId) || [];
+      list.push({
+        color: r.color || '',
+        quantity: r.quantity_required != null ? String(r.quantity_required) : '0',
+      });
+      editVarMaterialsMap.set(matId, list);
+    } else {
+      editVarOtherRows.push({
+        product_id: r.product_id,
+        material_id: String(r.material_id),
+        material_name: r.material_name,
+        color: r.color || null,
+        quantity_required: Number(r.quantity_required) || 0,
+        unit: r.unit || 'pcs',
+      });
+    }
+  });
+
+  renderEditVarMaterialOptions();
+  renderEditVarMaterialCards();
+}
 
 function openModal(modal) { modal.hidden = false; }
 function closeModal(modal) {
   modal.hidden = true;
-  if (modal === editModal) state.editTarget = null;
+  if (modal === editModal) {
+    state.editTarget = null;
+    editVarPendingImageData = null;
+  }
   if (modal === removeModal) state.removeTarget = null;
 }
 
 function openEdit(owner, index) {
   const variation = owner.item.variations[index];
+  const isProduct = owner.kind === 'product';
+  const isCustomized = isProduct && Boolean(owner.item.customizable);
+
   state.editTarget = { owner, index };
+  editVarPendingImageData = null;
+  if (editVarImageInput) editVarImageInput.value = '';
+
   $('#editTitle').textContent = `Edit Variation · ${owner.item.name}`;
+  $('#editNameLabel').textContent = isCustomized ? 'Part Name' : 'Variation Name';
   $('#editName').value = variation.name;
   $('#editStock').value = variation.stock;
   $('#editError').hidden = true;
+
+  // Toggle tabs (Product + Materials for products; Product only for raw materials)
+  if (editVarTabs) editVarTabs.hidden = !isProduct;
+  setEditVarTab('product');
+
+  // Toggle image field (shown for Pre-Made Goods only)
+  const showImage = isProduct && !isCustomized;
+  if (editVarImageField) editVarImageField.hidden = !showImage;
+  const topWrap = editModal.querySelector('.edit-var-top');
+  if (topWrap) topWrap.classList.toggle('no-image', !showImage);
+  if (showImage) {
+    const imgUrl = variation.image || '';
+    if (imgUrl && editVarImagePreview && editVarImagePlaceholder) {
+      editVarImagePreview.src = imgUrl;
+      editVarImagePreview.hidden = false;
+      editVarImagePlaceholder.hidden = true;
+    } else if (editVarImagePreview && editVarImagePlaceholder) {
+      editVarImagePreview.removeAttribute('src');
+      editVarImagePreview.hidden = true;
+      editVarImagePlaceholder.hidden = false;
+    }
+  }
+
+  // Hide Stock input for Customized Goods (Made to Order)
+  if (editStockField) editStockField.hidden = isCustomized;
+
+  if (isProduct) {
+    if (editVarMatHint) {
+      editVarMatHint.textContent = `Assigning materials to: ${variation.name} ${owner.item.name}`;
+    }
+    loadVariationMaterialsForEdit(owner.item, variation.name);
+  }
+
   openModal(editModal);
   $('#editName').focus();
 }
@@ -971,12 +1303,14 @@ function openRemove(owner, index) {
 async function submitEdit() {
   if (!state.editTarget) return;
   const { owner, index } = state.editTarget;
+  const isProduct = owner.kind === 'product';
+  const isCustomized = isProduct && Boolean(owner.item.customizable);
   const name = $('#editName').value.trim();
   const stockValue = $('#editStock').value.trim();
-  const stock = stockValue === '' ? 0 : Number(stockValue);
+  const stock = isCustomized ? 0 : (stockValue === '' ? 0 : Number(stockValue));
   const button = $('#editSave');
 
-  if (!Number.isInteger(stock) || stock < 0) {
+  if (!isCustomized && (!Number.isInteger(stock) || stock < 0)) {
     const error = $('#editError');
     error.textContent = 'Enter a whole-number stock quantity.';
     error.hidden = false;
@@ -985,9 +1319,55 @@ async function submitEdit() {
 
   button.disabled = true;
   try {
-    const variations = owner.item.variations.map((v, i) =>
-      i === index ? { ...v, name: name || v.name, stock } : v);
+    const resolvedName = name || owner.item.variations[index].name;
+    const variations = owner.item.variations.map((v, i) => {
+      if (i !== index) return v;
+      return {
+        ...v,
+        name: resolvedName,
+        stock,
+        image: editVarPendingImageData !== null ? editVarPendingImageData : v.image,
+      };
+    });
     await saveOwner(owner, variations);
+
+    // Sync variation materials for products
+    if (isProduct) {
+      const nextRowsForThisVar = [];
+      state.materials.forEach(mat => {
+        const matId = String(mat.id);
+        const entries = editVarMaterialsMap.get(matId);
+        if (!entries || !entries.length) return;
+        entries.forEach(entry => {
+          const qty = Math.max(0, Math.round(Number(entry.quantity) || 0));
+          const color = entry.color ? String(entry.color).trim() : null;
+          if (!color && qty <= 0) return;
+          nextRowsForThisVar.push({
+            product_id: Number(owner.item.productId),
+            material_id: matId,
+            material_name: isCustomized ? mat.name : `${mat.name} [${resolvedName}]`,
+            color,
+            quantity_required: qty,
+            unit: mat.unit || 'pcs',
+          });
+        });
+      });
+
+      const allRows = [...editVarOtherRows, ...nextRowsForThisVar];
+      const { error: delErr } = await supabase
+        .from(MATERIALS_REQUIRED_TABLE)
+        .delete()
+        .eq('product_id', owner.item.productId);
+      if (delErr) throw delErr;
+
+      if (allRows.length > 0) {
+        const { error: insErr } = await supabase
+          .from(MATERIALS_REQUIRED_TABLE)
+          .insert(allRows);
+        if (insErr) throw insErr;
+      }
+    }
+
     if (typeof window.refreshLowStockAlerts === 'function') window.refreshLowStockAlerts();
     closeModal(editModal);
     renderTable();
@@ -1836,7 +2216,31 @@ $('#statusFilter').addEventListener('change', event => {
   renderTable();
 });
 
-/* ----------------------------- Raw Materials Kebab Menu ------------------------------ */
+/* ----------------------------- Full Edit Product Popup & Row Kebab Menu ------------------------------ */
+const embedProductOverlay = $('#embedProductOverlay');
+const embedProductFrame = $('#embedProductFrame');
+
+function closeEmbedProductOverlay() {
+  if (embedProductOverlay) embedProductOverlay.hidden = true;
+  if (embedProductFrame) embedProductFrame.src = 'about:blank';
+}
+
+function openEditProductModal(product) {
+  if (!embedProductOverlay || !embedProductFrame || !product) return;
+  embedProductFrame.src = `../Product Management/ProductManagement.html?embedEdit=${encodeURIComponent(product.productId)}`;
+  embedProductOverlay.hidden = false;
+}
+
+window.addEventListener('message', event => {
+  const data = event.data;
+  if (!data || data.type !== 'minilikha:embed-product-close') return;
+  closeEmbedProductOverlay();
+  if (data.saved) {
+    loadData();
+    if (typeof window.refreshLowStockAlerts === 'function') window.refreshLowStockAlerts();
+  }
+});
+
 const materialRowMenu = $('#materialRowMenu');
 let activeMenuTarget = null;
 let activeMenuButton = null;
@@ -1858,6 +2262,15 @@ function openMaterialMenu(button, owner, index) {
   activeMenuTarget = { owner, index };
   activeMenuButton = button;
   button.setAttribute('aria-expanded', 'true');
+
+  const isMaterial = owner.kind === 'material';
+  const editMaterialBtn = materialRowMenu.querySelector('[data-menu-action="edit-material"]');
+  const editVariationBtn = materialRowMenu.querySelector('[data-menu-action="edit-variation"]');
+  if (editMaterialBtn) {
+    editMaterialBtn.hidden = false;
+    editMaterialBtn.textContent = isMaterial ? 'Edit Material Details' : 'Edit Product Details';
+  }
+  if (editVariationBtn) editVariationBtn.textContent = 'Edit Variation Details';
 
   materialRowMenu.hidden = false;
   const rect = button.getBoundingClientRect();
@@ -1882,7 +2295,8 @@ if (materialRowMenu) {
     closeMaterialMenu();
 
     if (action === 'edit-material') {
-      openEditMaterialModal(owner.item);
+      if (owner.kind === 'material') openEditMaterialModal(owner.item);
+      else openEditProductModal(owner.item);
     } else if (action === 'edit-variation') {
       openEdit(owner, index);
     } else if (action === 'delete-variation') {
@@ -1930,7 +2344,7 @@ body.addEventListener('click', async event => {
   else openRemove(owner, index);
 });
 
-[addMaterialModal, addSupplierModal, editModal, removeModal].forEach(modal => {
+[addMaterialModal, addSupplierModal, editModal, removeModal].filter(Boolean).forEach(modal => {
   modal.addEventListener('click', event => {
     if (event.target.closest('[data-close]')) closeModal(modal);
   });
@@ -1941,6 +2355,7 @@ document.addEventListener('keydown', event => {
   closeMaterialMenu();
   if (!addMaterialModal.hidden) closeModal(addMaterialModal);
   if (!addSupplierModal.hidden) closeModal(addSupplierModal);
+  if (embedProductOverlay && !embedProductOverlay.hidden) closeEmbedProductOverlay();
   if (!editModal.hidden) closeModal(editModal);
   if (!removeModal.hidden) closeModal(removeModal);
 });
@@ -1963,7 +2378,7 @@ async function loadData() {
         .order('id'),
       supabase
         .from('product_management')
-        .select('product_id,product_sku,product_name,product_category,product_status,lowstock_thereshold,product_variations,customizable'),
+        .select('product_id,product_sku,product_name,product_category,product_image,product_price,product_description,product_status,lowstock_thereshold,product_variations,customizable'),
       supabase
         .from('raw_materials')
         .select('*'),

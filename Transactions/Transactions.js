@@ -15,12 +15,14 @@ const TABLES = {
 
 const DEFAULT_DELIVERY_STATUSES = [
   'Pending',
-  'Preparing',
+  'Processing',
   'Shipped',
-  'Out for Delivery',
   'Delivered',
   'Cancelled',
 ];
+
+const STATUS_PILL_OPTIONS = ['All', 'Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+const DELAYED_SHIPMENT_DAYS = 5;
 
 const COLUMNS = [
   { key: 'displayId',       label: 'Tnx Code',         className: 'cell-code col-code' },
@@ -29,7 +31,7 @@ const COLUMNS = [
   { key: 'deliveryAddress', label: 'Customer Address', className: 'col-address' },
   { key: 'total',           label: 'Total Amount',     className: 'num cell-amount col-amount', format: formatMoney },
   { key: 'paymentMethod',   label: 'Payment Method',   className: 'col-payment' },
-  { key: 'assignedDriver',  label: 'Delivery Driver',  className: 'col-driver',   render: renderDriverCell },
+  { key: 'courierName',     label: 'Courier',          className: 'col-courier',  render: renderCourierCell },
   { key: 'deliveryStatus',  label: 'Delivery Status',  className: 'col-status',   render: renderStatusCell },
   { key: 'details',         label: '',                 className: 'center col-action', render: renderViewCell },
 ];
@@ -57,6 +59,7 @@ const state = {
   staffById: new Map(),
   deliveryDrivers: [],
   typeFilter: 'All',
+  statusFilter: 'All',
   dateFilter: '',
 };
 
@@ -66,6 +69,7 @@ const els = {
   typeFilter:         document.getElementById('typeFilter'),
   dateFilter:         document.getElementById('dateFilter'),
   clearDate:          document.getElementById('clearDate'),
+  statusPills:        document.getElementById('statusPills'),
   head:               document.getElementById('tableHead'),
   body:               document.getElementById('tableBody'),
   message:            document.getElementById('tableMessage'),
@@ -76,12 +80,23 @@ const els = {
   modalDate:          document.getElementById('modalDate'),
   modalStatus:        document.getElementById('modalStatus'),
   modalPaymentMethod: document.getElementById('modalPaymentMethod'),
+  modalCourier:       document.getElementById('modalCourier'),
+  modalTracking:      document.getElementById('modalTracking'),
+  modalSubtotal:      document.getElementById('modalSubtotal'),
+  modalVat:           document.getElementById('modalVat'),
+  modalShipping:      document.getElementById('modalShipping'),
+  modalDiscountRow:   document.getElementById('modalDiscountRow'),
+  modalDiscount:      document.getElementById('modalDiscount'),
   modalTotalAmount:   document.getElementById('modalTotalAmount'),
   modalPaymentAmount: document.getElementById('modalPaymentAmount'),
   modalDeliveryDate:  document.getElementById('modalDeliveryDate'),
   modalAddress:       document.getElementById('modalAddress'),
   modalItemCount:     document.getElementById('modalItemCount'),
   modalDetailRows:    document.getElementById('modalDetailRows'),
+  modalTrackMeta:     document.getElementById('modalTrackMeta'),
+  modalTrackActions:  document.getElementById('modalTrackActions'),
+  modalTrackBanner:   document.getElementById('modalTrackBanner'),
+  modalTrackTimeline: document.getElementById('modalTrackTimeline'),
 };
 
 /* ==========================================================
@@ -96,9 +111,10 @@ function mapTransactionRow(row, customersById, staffById, categoriesByTxId) {
   const directCustomerName = typeof row.customer_name === 'string' ? row.customer_name.trim() : '';
   const directShippingAddr = typeof row.shipping_address === 'string' ? row.shipping_address.trim() : '';
   const fallbackDeliveryAddr = typeof row.delivery_address === 'string' ? row.delivery_address.trim() : '';
-  const driverRecord = row.deliverer_driver_id != null ? staffById.get(row.deliverer_driver_id) : null;
+  const rawDriverId = row.deliverer_driver_id ?? row.processed_by ?? null;
+  const driverRecord = rawDriverId != null ? staffById.get(rawDriverId) : null;
   const assignedDriver = driverRecord?.full_name
-    || (row.deliverer_driver_id != null ? `Driver #${row.deliverer_driver_id}` : 'Unassigned');
+    || (rawDriverId != null ? `Driver #${rawDriverId}` : 'Unassigned');
   const deliveryStatus = (typeof row.delivery_status === 'string' && row.delivery_status.trim())
     ? row.delivery_status.trim()
     : (row.order_status || 'Pending');
@@ -111,10 +127,17 @@ function mapTransactionRow(row, customersById, staffById, categoriesByTxId) {
     customerId: row.customer_id ?? null,
     customer: directCustomerName || customerRecord?.customer_name || (row.customer_id != null ? `Customer #${row.customer_id}` : '—'),
     deliveryAddress: directShippingAddr || fallbackDeliveryAddr || '—',
+    subtotal: Number(row.subtotal ?? 0),
+    vatAmount: Number(row.vat_amount ?? 0),
+    shippingFee: Number(row.shipping_fee ?? 0),
+    discountAmount: Number(row.discount_amount ?? 0),
     total: row.total_amount ?? 0,
     paymentAmount: row.payment_amount ?? 0,
     paymentMethod: row.payment_method || '—',
-    driverId: row.deliverer_driver_id ?? null,
+    courierName: (typeof row.courier_name === 'string' && row.courier_name.trim()) ? row.courier_name.trim() : '—',
+    trackingNumber: (typeof row.tracking_number === 'string' && row.tracking_number.trim()) ? row.tracking_number.trim() : '',
+    shippedAt: row.shipped_at ?? row.delivery_date ?? row.created_at ?? null,
+    driverId: rawDriverId,
     assignedDriver,
     deliveryStatus,
     status: deliveryStatus,
@@ -130,7 +153,7 @@ async function loadData() {
     const [txRes, detailSummaryRes, customerRes, productRes, bomRes, rawRes, staffRes] = await Promise.all([
       supabase
         .from(TABLES.transactions)
-        .select('transaction_id, txn_code, tnx_code, customer_id, customer_name, delivery_address, shipping_address, total_amount, payment_amount, payment_method, order_status, delivery_status, delivery_date, deliverer_driver_id, processed_by, created_at')
+        .select('*')
         .order('created_at', { ascending: false })
         .order('transaction_id', { ascending: false }),
       supabase
@@ -277,10 +300,11 @@ async function updateStatus(id, status, selectEl) {
   try {
     const { error } = await supabase
       .from(TABLES.transactions)
-      .update({ delivery_status: status })
+      .update({ order_status: status })
       .eq('transaction_id', tx.id);
 
     if (error) throw error;
+    render();
   } catch (err) {
     console.error('Failed to update delivery status:', err);
     tx.deliveryStatus = previous; // roll back
@@ -305,6 +329,18 @@ function toDateInputValue(value) {
   return `${year}-${month}-${day}`;
 }
 
+function getBaseFilteredTransactions() {
+  return state.transactions.filter(t => {
+    const matchType =
+      state.typeFilter === 'All' || t.productTypes.includes(state.typeFilter);
+    const matchDate =
+      !state.dateFilter ||
+      toDateInputValue(t.date) === state.dateFilter ||
+      String(t.date ?? '').slice(0, 10) === state.dateFilter;
+    return matchType && matchDate;
+  });
+}
+
 function getFiltered() {
   if (state.section === 'materials') {
     return state.materialRequirements.filter(m => {
@@ -316,15 +352,75 @@ function getFiltered() {
       return matchType && matchDate;
     });
   }
-  return state.transactions.filter(t => {
-    const matchType =
-      state.typeFilter === 'All' || t.productTypes.includes(state.typeFilter);
-    const matchDate =
-      !state.dateFilter ||
-      toDateInputValue(t.date) === state.dateFilter ||
-      String(t.date ?? '').slice(0, 10) === state.dateFilter;
-    return matchType && matchDate;
+  const base = getBaseFilteredTransactions();
+  if (state.statusFilter === 'All') return base;
+  return base.filter(t => String(t.deliveryStatus || '').toLowerCase() === state.statusFilter.toLowerCase());
+}
+
+function getDaysInTransit(tx) {
+  if (String(tx.deliveryStatus || '').toLowerCase() !== 'shipped') return null;
+  const ref = tx.shippedAt || tx.date;
+  if (!ref) return null;
+  const d = new Date(ref);
+  if (Number.isNaN(d.getTime())) return null;
+  const diffMs = Date.now() - d.getTime();
+  return Math.max(0, Math.floor(diffMs / 86400000));
+}
+
+function getTrackingUrl(courier, tracking) {
+  const c = String(courier || '').toLowerCase();
+  const code = encodeURIComponent(tracking);
+  if (c.includes('j&t') || c.includes('jt')) {
+    return `https://www.jtexpress.ph/trajectoryQuery?waybillNo=${code}`;
+  }
+  if (c.includes('spx') || c.includes('shopee')) {
+    return `https://spx.ph/track?${code}`;
+  }
+  if (c.includes('lbc')) {
+    return `https://www.lbcexpress.com/track/?tracking_no=${code}`;
+  }
+  if (c.includes('flash')) {
+    return `https://www.flashexpress.ph/fle/tracking?se=${code}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(`${courier} tracking ${tracking}`)}`;
+}
+
+function renderStatusPills() {
+  if (!els.statusPills) return;
+  const isMaterials = state.section === 'materials';
+  els.statusPills.hidden = isMaterials;
+  if (isMaterials) return;
+
+  const base = getBaseFilteredTransactions();
+  const counts = new Map();
+  STATUS_PILL_OPTIONS.forEach(s => counts.set(s, 0));
+  counts.set('All', base.length);
+  base.forEach(tx => {
+    const match = STATUS_PILL_OPTIONS.find(
+      s => s !== 'All' && s.toLowerCase() === String(tx.deliveryStatus || '').toLowerCase()
+    );
+    if (match) counts.set(match, (counts.get(match) || 0) + 1);
   });
+
+  const frag = document.createDocumentFragment();
+  STATUS_PILL_OPTIONS.forEach(status => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'status-pill' + (state.statusFilter === status ? ' is-active' : '');
+    btn.setAttribute('aria-pressed', String(state.statusFilter === status));
+    const label = document.createElement('span');
+    label.textContent = status;
+    const count = document.createElement('span');
+    count.className = 'status-pill__count';
+    count.textContent = `(${counts.get(status) || 0})`;
+    btn.append(label, count);
+    btn.addEventListener('click', () => {
+      state.statusFilter = status;
+      render();
+    });
+    frag.appendChild(btn);
+  });
+  els.statusPills.replaceChildren(frag);
 }
 
 /* ==========================================================
@@ -381,6 +477,12 @@ function renderBody() {
 
   rows.forEach(item => {
     const tr = document.createElement('tr');
+    if (state.section === 'transactions') {
+      const days = getDaysInTransit(item);
+      if (days !== null && days > DELAYED_SHIPMENT_DAYS) {
+        tr.classList.add('row-delayed');
+      }
+    }
     cols.forEach(col => {
       const td = document.createElement('td');
       if (col.className) td.className = col.className;
@@ -429,7 +531,7 @@ async function updateDriver(id, driverIdRaw, selectEl) {
   try {
     const { error } = await supabase
       .from(TABLES.transactions)
-      .update({ deliverer_driver_id: nextId })
+      .update({ processed_by: nextId })
       .eq('transaction_id', tx.id);
 
     if (error) throw error;
@@ -444,38 +546,75 @@ async function updateDriver(id, driverIdRaw, selectEl) {
   }
 }
 
-function renderDriverCell(tx) {
-  const select = document.createElement('select');
-  select.className = 'input driver-select';
-  select.setAttribute('aria-label', `Delivery driver for order ${tx.displayId}`);
+function renderCourierCell(tx) {
+  const wrap = document.createElement('div');
+  wrap.className = 'courier-cell';
 
-  const unassignedOpt = document.createElement('option');
-  unassignedOpt.value = '';
-  unassignedOpt.textContent = 'Unassigned';
-  select.appendChild(unassignedOpt);
+  const nameEl = document.createElement('span');
+  nameEl.className = 'courier-name';
+  nameEl.textContent = tx.courierName || '—';
+  wrap.appendChild(nameEl);
 
-  const driverOptions = [...state.deliveryDrivers];
-  if (tx.driverId != null && !driverOptions.some(d => String(d.staff_id) === String(tx.driverId))) {
-    const existing = state.staffById.get(tx.driverId);
-    driverOptions.unshift({
-      staff_id: tx.driverId,
-      full_name: existing?.full_name || `Driver #${tx.driverId}`,
+  if (tx.trackingNumber) {
+    const trackRow = document.createElement('div');
+    trackRow.className = 'courier-track-row';
+
+    const codeEl = document.createElement('span');
+    codeEl.className = 'courier-waybill';
+    codeEl.textContent = tx.trackingNumber;
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'copy-track-btn';
+    copyBtn.title = 'Copy tracking number';
+    copyBtn.setAttribute('aria-label', `Copy tracking number ${tx.trackingNumber}`);
+    const ICON_COPY = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const ICON_CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+    copyBtn.innerHTML = ICON_COPY;
+    copyBtn.addEventListener('click', async event => {
+      event.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(tx.trackingNumber);
+      } catch {
+        const tmp = document.createElement('input');
+        tmp.value = tx.trackingNumber;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        tmp.remove();
+      }
+      copyBtn.classList.add('is-copied');
+      copyBtn.innerHTML = ICON_CHECK;
+      setTimeout(() => {
+        copyBtn.classList.remove('is-copied');
+        copyBtn.innerHTML = ICON_COPY;
+      }, 1400);
     });
+
+    const trackLink = document.createElement('a');
+    trackLink.className = 'track-link';
+    trackLink.href = getTrackingUrl(tx.courierName, tx.trackingNumber);
+    trackLink.target = '_blank';
+    trackLink.rel = 'noopener noreferrer';
+    trackLink.textContent = 'Track ↗';
+    trackLink.addEventListener('click', event => event.stopPropagation());
+
+    trackRow.append(codeEl, copyBtn, trackLink);
+    wrap.appendChild(trackRow);
+  } else {
+    const emptyEl = document.createElement('span');
+    emptyEl.className = 'courier-empty';
+    emptyEl.textContent = 'Awaiting waybill';
+    wrap.appendChild(emptyEl);
   }
 
-  driverOptions.forEach(driver => {
-    const opt = document.createElement('option');
-    opt.value = String(driver.staff_id);
-    opt.textContent = driver.full_name || driver.staff_code || `Staff #${driver.staff_id}`;
-    select.appendChild(opt);
-  });
-
-  select.value = tx.driverId != null ? String(tx.driverId) : '';
-  select.addEventListener('change', e => updateDriver(tx.id, e.target.value, select));
-  return select;
+  return wrap;
 }
 
 function renderStatusCell(tx) {
+  const wrap = document.createElement('div');
+  wrap.className = 'status-cell-wrap';
+
   const select = document.createElement('select');
   select.className = 'input status-select';
   select.setAttribute('aria-label', `Delivery status for order ${tx.displayId}`);
@@ -493,7 +632,22 @@ function renderStatusCell(tx) {
   });
   select.value = current;
   select.addEventListener('change', e => updateStatus(tx.id, e.target.value, select));
-  return select;
+  wrap.appendChild(select);
+
+  const days = getDaysInTransit(tx);
+  if (days !== null) {
+    const badge = document.createElement('span');
+    const isDelayed = days > DELAYED_SHIPMENT_DAYS;
+    badge.className = 'transit-badge' + (isDelayed ? ' transit-badge--delayed' : '');
+    const text = days === 0 ? 'Shipped today' : `Shipped ${days}d ago`;
+    badge.textContent = isDelayed ? `⚠ ${text}` : text;
+    if (isDelayed) {
+      badge.title = `In transit for ${days} days — check for courier delay`;
+    }
+    wrap.appendChild(badge);
+  }
+
+  return wrap;
 }
 
 function renderViewCell(tx) {
@@ -508,6 +662,7 @@ function renderViewCell(tx) {
 function render() {
   els.clearDate.hidden = !state.dateFilter;
   renderTabs();
+  renderStatusPills();
   renderHead();
   renderBody();
 }
@@ -604,20 +759,239 @@ function renderTransactionDetails(details) {
   els.modalDetailRows.replaceChildren(frag);
 }
 
+function formatTimelineStamp(dateObj) {
+  if (!dateObj || Number.isNaN(dateObj.getTime())) return '—';
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  const hh = String(dateObj.getHours()).padStart(2, '0');
+  const mm = String(dateObj.getMinutes()).padStart(2, '0');
+  const ss = String(dateObj.getSeconds()).padStart(2, '0');
+  return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+}
+
+function renderTrackingTimeline(tx) {
+  if (!els.modalTrackTimeline || !els.modalTrackBanner) return;
+
+  const courier = tx.courierName && tx.courierName !== '—' ? tx.courierName : 'MiniLikha Courier';
+  const waybill = tx.trackingNumber || '';
+  const status = String(tx.status || 'Pending').trim();
+  const stLower = status.toLowerCase();
+  const days = getDaysInTransit(tx);
+  const isDelayed = days !== null && days > DELAYED_SHIPMENT_DAYS;
+
+  // Header meta + Copy / Track actions
+  if (els.modalTrackMeta) {
+    els.modalTrackMeta.replaceChildren();
+    const strong = document.createElement('strong');
+    strong.textContent = courier;
+    els.modalTrackMeta.append(strong);
+    if (waybill) {
+      const sep = document.createTextNode(': ');
+      const code = document.createElement('span');
+      code.className = 'mono';
+      code.textContent = waybill;
+      els.modalTrackMeta.append(sep, code);
+    }
+  }
+
+  if (els.modalTrackActions) {
+    els.modalTrackActions.replaceChildren();
+    if (waybill) {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'tx-copy-pill';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(waybill);
+        } catch {
+          const tmp = document.createElement('input');
+          tmp.value = waybill;
+          document.body.appendChild(tmp);
+          tmp.select();
+          document.execCommand('copy');
+          tmp.remove();
+        }
+        copyBtn.classList.add('is-copied');
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => {
+          copyBtn.classList.remove('is-copied');
+          copyBtn.textContent = 'Copy';
+        }, 1400);
+      });
+
+      const trackLink = document.createElement('a');
+      trackLink.className = 'track-link';
+      trackLink.href = getTrackingUrl(courier, waybill);
+      trackLink.target = '_blank';
+      trackLink.rel = 'noopener noreferrer';
+      trackLink.textContent = 'Track ↗';
+
+      els.modalTrackActions.append(copyBtn, trackLink);
+    }
+  }
+
+  // Contextual notice banner
+  els.modalTrackBanner.className = 'tx-tracking-banner';
+  if (stLower === 'delivered') {
+    els.modalTrackBanner.classList.add('is-delivered');
+    els.modalTrackBanner.textContent = `Parcel has been delivered to ${tx.customer}. Thank you for shopping with MiniLikha Crochet!`;
+  } else if (stLower === 'shipped' && isDelayed) {
+    els.modalTrackBanner.classList.add('is-delayed');
+    els.modalTrackBanner.textContent = `⚠ This parcel has been in transit for ${days} days via ${courier}. Please check the tracking link or contact courier support for an update.`;
+  } else if (stLower === 'shipped') {
+    els.modalTrackBanner.textContent = `Your package has left MiniLikha Workshop via ${courier} and is on its way to ${tx.deliveryAddress}. Expected arrival within 2–4 business days.`;
+  } else if (stLower === 'processing') {
+    els.modalTrackBanner.textContent = `Order is being handcrafted and packed at MiniLikha Workshop. ${waybill ? `Waybill ${waybill} has been generated for ${courier} pickup.` : 'Waybill will be assigned once ready for pickup.'}`;
+  } else if (stLower === 'cancelled') {
+    els.modalTrackBanner.classList.add('is-cancelled');
+    els.modalTrackBanner.textContent = 'This order was cancelled and will no longer be dispatched.';
+  } else {
+    els.modalTrackBanner.textContent = 'Order has been received and is awaiting confirmation and preparation at MiniLikha Workshop.';
+  }
+
+  // Build chronological events (oldest -> newest, then reverse so newest is at top)
+  const baseDate = tx.date ? new Date(tx.date) : new Date();
+  const addHours = (d, h) => new Date(d.getTime() + h * 3600000);
+  const events = [];
+
+  events.push({
+    title: 'Order Placed',
+    desc: `Order ${tx.displayId} received by MiniLikha Crochet`,
+    time: baseDate,
+  });
+
+  if (stLower === 'cancelled') {
+    events.push({
+      title: 'Order Cancelled',
+      desc: 'Order was cancelled before dispatch',
+      time: addHours(baseDate, 4),
+    });
+  } else {
+    if (stLower === 'processing' || stLower === 'shipped' || stLower === 'delivered') {
+      events.push({
+        title: '[MiniLikha Workshop] Order Confirmed & Packed',
+        desc: 'Items handcrafted, quality-checked, and packed for courier handover',
+        time: addHours(baseDate, 6),
+      });
+    }
+    if (stLower === 'shipped' || stLower === 'delivered') {
+      events.push({
+        title: `[Bacolod Hub] Picked Up by ${courier}`,
+        desc: waybill ? `Parcel scanned outbound · Waybill ${waybill}` : 'Parcel collected by courier',
+        time: addHours(baseDate, 22),
+      });
+      events.push({
+        title: `[Bacolod Sorting Facility] Departed Facility`,
+        desc: 'In transit to destination delivery hub',
+        time: addHours(baseDate, 34),
+      });
+      if (stLower === 'delivered' || (days !== null && days >= 2)) {
+        events.push({
+          title: 'In Transit to Delivery Address',
+          desc: `Arrived at local delivery hub for ${tx.deliveryAddress}`,
+          time: addHours(baseDate, 52),
+        });
+      }
+    }
+    if (stLower === 'delivered') {
+      const delDate = tx.deliveryDate ? new Date(`${tx.deliveryDate}T15:30:00`) : addHours(baseDate, 74);
+      events.push({
+        title: `Delivered · Signed by ${tx.customer}`,
+        desc: `Parcel delivered to ${tx.deliveryAddress}`,
+        time: delDate,
+      });
+    }
+  }
+
+  const ordered = events.reverse();
+  const frag = document.createDocumentFragment();
+  ordered.forEach((ev, idx) => {
+    const li = document.createElement('li');
+    li.className = 'tx-timeline-item';
+    if (idx === 0) {
+      li.classList.add('is-active');
+      if (isDelayed) li.classList.add('is-delayed');
+      if (stLower === 'cancelled') li.classList.add('is-cancelled');
+    }
+
+    const dot = document.createElement('span');
+    dot.className = 'tx-timeline-dot';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const title = document.createElement('p');
+    title.className = 'tx-timeline-title';
+    title.textContent = ev.title;
+
+    const desc = document.createElement('p');
+    desc.className = 'tx-timeline-desc';
+    desc.textContent = ev.desc;
+
+    const time = document.createElement('p');
+    time.className = 'tx-timeline-time';
+    time.textContent = formatTimelineStamp(ev.time);
+
+    li.append(dot, title, desc, time);
+    frag.appendChild(li);
+  });
+
+  els.modalTrackTimeline.replaceChildren(frag);
+}
+
 async function openTransactionModal(tx) {
   detailsController?.abort();
   detailsController = new AbortController();
 
-  els.modalTitle.textContent = `Transaction Details · ${tx.displayId}`;
-  els.modalTxnCode.textContent = tx.txnCode ? `${tx.txnCode} (ID #${tx.id})` : `#${tx.id}`;
+  els.modalTitle.textContent = 'Transaction Details';
+  els.modalTxnCode.textContent = tx.displayId;
   els.modalCustomer.textContent = tx.customer;
   els.modalDate.textContent = formatDateTime(tx.date);
-  els.modalStatus.textContent = tx.status;
+
+  const stKey = String(tx.status || '').trim().toLowerCase();
+  let stVariant = 'neutral';
+  if (stKey === 'delivered' || stKey === 'completed') stVariant = 'delivered';
+  else if (stKey === 'shipped') stVariant = 'shipped';
+  else if (stKey === 'processing' || stKey === 'preparing') stVariant = 'processing';
+  else if (stKey === 'pending') stVariant = 'pending';
+  else if (stKey === 'cancelled' || stKey === 'canceled') stVariant = 'cancelled';
+  els.modalStatus.className = `tx-status-pill status-${stVariant}`;
+  els.modalStatus.textContent = tx.status || 'Pending';
+
+  if (els.modalCourier) els.modalCourier.textContent = tx.courierName || '—';
+  if (els.modalTracking) {
+    els.modalTracking.replaceChildren();
+    if (tx.trackingNumber) {
+      const code = document.createElement('span');
+      code.className = 'courier-waybill';
+      code.textContent = tx.trackingNumber;
+      const link = document.createElement('a');
+      link.className = 'track-link';
+      link.style.marginLeft = '0.45rem';
+      link.href = getTrackingUrl(tx.courierName, tx.trackingNumber);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Track ↗';
+      els.modalTracking.append(code, link);
+    } else {
+      els.modalTracking.textContent = 'Awaiting waybill';
+    }
+  }
+
   els.modalPaymentMethod.textContent = tx.paymentMethod;
+  if (els.modalSubtotal) els.modalSubtotal.textContent = formatMoney(tx.subtotal);
+  if (els.modalVat) els.modalVat.textContent = formatMoney(tx.vatAmount);
+  if (els.modalShipping) els.modalShipping.textContent = formatMoney(tx.shippingFee);
+  if (els.modalDiscountRow && els.modalDiscount) {
+    const hasDiscount = Number(tx.discountAmount) > 0;
+    els.modalDiscountRow.hidden = !hasDiscount;
+    if (hasDiscount) els.modalDiscount.textContent = `-${formatMoney(tx.discountAmount)}`;
+  }
   els.modalTotalAmount.textContent = formatMoney(tx.total);
   els.modalPaymentAmount.textContent = formatMoney(tx.paymentAmount);
   els.modalDeliveryDate.textContent = tx.deliveryDate ? formatDate(tx.deliveryDate) : '—';
   els.modalAddress.textContent = tx.deliveryAddress || '—';
+  renderTrackingTimeline(tx);
   els.modalItemCount.textContent = 'Loading…';
 
   setDetailStateRow('Loading transaction details…');

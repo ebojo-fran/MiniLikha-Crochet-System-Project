@@ -345,9 +345,11 @@ body.nav-expanded #main {
    ============================================================ */
 .header-search {
   position: relative;
-  flex: 1 1 320px;
-  max-width: 560px;
-  min-width: 0;
+  flex: 0 1 360px;
+  max-width: 360px;
+  min-width: 240px;
+  margin-left: 0.35rem;
+  margin-right: auto;
 }
 
 .header-search[hidden] {
@@ -358,17 +360,17 @@ body.nav-expanded #main {
   display: flex;
   align-items: center;
   height: 2.35rem;
-  background-color: #faf5f7;
-  border: 1px solid #f0d7e2;
+  background-color: #fff6f9;
+  border: 1px solid #efb9cb;
   border-radius: 999px;
-  padding: 0 0.5rem 0 0.35rem;
+  padding: 0 0.65rem 0 0.45rem;
   transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
 }
 
 .header-search-box:focus-within {
   background-color: #fff;
   border-color: var(--pink);
-  box-shadow: 0 0 0 3px rgba(240, 80, 140, 0.14);
+  box-shadow: 0 0 0 3px rgba(180, 40, 87, 0.1);
 }
 
 .header-search-select {
@@ -376,12 +378,12 @@ body.nav-expanded #main {
   background: transparent;
   color: var(--text);
   font-family: inherit;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 500;
-  padding: 0.25rem 0.5rem 0.25rem 0.65rem;
+  padding: 0.2rem 0.35rem 0.2rem 0.5rem;
   border-radius: 999px;
   cursor: pointer;
-  max-width: 11rem;
+  max-width: 8.75rem;
   outline: none;
   flex-shrink: 0;
 }
