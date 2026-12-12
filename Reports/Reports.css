@@ -256,11 +256,11 @@ h1, h2, h3, p { margin: 0; }
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  padding: 0.4rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 2px 8px rgba(31, 26, 29, 0.04);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .report-tab {
