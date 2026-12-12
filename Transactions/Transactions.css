@@ -101,22 +101,56 @@ body {
   background: var(--white);
   border-radius: 1rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-  overflow-x: auto;
+  overflow: hidden;
 }
 
-.sales-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.sales-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
 .sales-table th {
-  text-align: left; font-weight: 500; color: var(--gray-400);
-  padding: 0.75rem 1rem; border-bottom: 1px solid var(--gray-100); white-space: nowrap;
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.72rem;
+  color: var(--gray-500);
+  padding: 0.6rem 0.45rem;
+  border-bottom: 1px solid var(--gray-100);
+  white-space: normal;
+  line-height: 1.25;
 }
 .sales-table td {
-  padding: 0.75rem 1rem; border-bottom: 1px solid var(--gray-100);
-  color: var(--gray-700); white-space: nowrap;
+  padding: 0.55rem 0.45rem;
+  border-bottom: 1px solid var(--gray-100);
+  color: var(--gray-700);
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.35;
+  vertical-align: middle;
 }
 .sales-table tbody tr:last-child td { border-bottom: 0; }
 .sales-table .num { text-align: right; }
 
-.status-select { padding: 0.25rem 0.5rem; font-size: 0.75rem; }
+/* Balanced column widths so all 9 columns fit without horizontal scroll */
+.sales-table .col-code     { width: 11%; }
+.sales-table .col-date     { width: 9%; }
+.sales-table .col-customer { width: 12%; }
+.sales-table .col-address  { width: 18%; }
+.sales-table .col-amount   { width: 9%; }
+.sales-table .col-payment  { width: 10%; }
+.sales-table .col-driver   { width: 13%; }
+.sales-table .col-status   { width: 12%; }
+.sales-table .col-action   { width: 6%; }
+
+.driver-select,
+.status-select {
+  width: 100%;
+  max-width: 100%;
+  padding: 0.25rem 0.35rem;
+  font-size: 0.72rem;
+}
+.driver-select:disabled,
 .status-select:disabled { opacity: 0.6; }
 
 .table-message { margin: 0; padding: 2rem 1rem; text-align: center; font-size: 0.875rem; color: var(--gray-400); }
@@ -124,7 +158,7 @@ body {
 .table-message.error { color: #b91c1c; }
 
 .sales-table .center { text-align: center; }
-.cell-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; color: var(--gray-600); }
+.cell-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73rem; color: var(--gray-600); }
 .cell-amount { font-weight: 600; color: var(--blush-700); }
 
 /* Stock Status Badges */

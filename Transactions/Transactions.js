@@ -10,11 +10,11 @@ const TABLES = {
   products: 'product_management',
   materialsRequired: 'materials_required',
   rawMaterials: 'raw_materials',
+  staff: 'staff_management',
 };
 
-const DEFAULT_ORDER_STATUSES = [
-  'Order Placed',
-  'Confirmed',
+const DEFAULT_DELIVERY_STATUSES = [
+  'Pending',
   'Preparing',
   'Shipped',
   'Out for Delivery',
@@ -23,13 +23,15 @@ const DEFAULT_ORDER_STATUSES = [
 ];
 
 const COLUMNS = [
-  { key: 'displayId',     label: 'Txn Code', className: 'cell-code' },
-  { key: 'date',          label: 'Date',     format: formatDate },
-  { key: 'customer',      label: 'Customer' },
-  { key: 'paymentMethod', label: 'Payment' },
-  { key: 'total',         label: 'Total',    className: 'num cell-amount', format: formatMoney },
-  { key: 'status',        label: 'Status',   render: renderStatusCell },
-  { key: 'details',       label: 'Details',  className: 'center', render: renderViewCell },
+  { key: 'displayId',       label: 'Tnx Code',         className: 'cell-code col-code' },
+  { key: 'date',            label: 'Order Placed',     className: 'col-date',     format: formatDate },
+  { key: 'customer',        label: 'Customer Name',    className: 'col-customer' },
+  { key: 'deliveryAddress', label: 'Customer Address', className: 'col-address' },
+  { key: 'total',           label: 'Total Amount',     className: 'num cell-amount col-amount', format: formatMoney },
+  { key: 'paymentMethod',   label: 'Payment Method',   className: 'col-payment' },
+  { key: 'assignedDriver',  label: 'Delivery Driver',  className: 'col-driver',   render: renderDriverCell },
+  { key: 'deliveryStatus',  label: 'Delivery Status',  className: 'col-status',   render: renderStatusCell },
+  { key: 'details',         label: '',                 className: 'center col-action', render: renderViewCell },
 ];
 
 const MATERIAL_COLUMNS = [
@@ -49,9 +51,11 @@ const state = {
   section: 'transactions', // 'transactions' | 'materials'
   transactions: [],
   materialRequirements: [],
-  statuses: [...DEFAULT_ORDER_STATUSES],
+  statuses: [...DEFAULT_DELIVERY_STATUSES],
   productsById: new Map(),
   customersById: new Map(),
+  staffById: new Map(),
+  deliveryDrivers: [],
   typeFilter: 'All',
   dateFilter: '',
 };
@@ -83,10 +87,21 @@ const els = {
 /* ==========================================================
    DATA LOADING (SUPABASE)
    ========================================================== */
-function mapTransactionRow(row, customersById, categoriesByTxId) {
+function mapTransactionRow(row, customersById, staffById, categoriesByTxId) {
   const txId = row.transaction_id;
-  const code = typeof row.txn_code === 'string' ? row.txn_code.trim() : '';
+  const tnx = typeof row.tnx_code === 'string' ? row.tnx_code.trim() : '';
+  const txn = typeof row.txn_code === 'string' ? row.txn_code.trim() : '';
+  const code = tnx || txn;
   const customerRecord = customersById.get(row.customer_id);
+  const directCustomerName = typeof row.customer_name === 'string' ? row.customer_name.trim() : '';
+  const directShippingAddr = typeof row.shipping_address === 'string' ? row.shipping_address.trim() : '';
+  const fallbackDeliveryAddr = typeof row.delivery_address === 'string' ? row.delivery_address.trim() : '';
+  const driverRecord = row.deliverer_driver_id != null ? staffById.get(row.deliverer_driver_id) : null;
+  const assignedDriver = driverRecord?.full_name
+    || (row.deliverer_driver_id != null ? `Driver #${row.deliverer_driver_id}` : 'Unassigned');
+  const deliveryStatus = (typeof row.delivery_status === 'string' && row.delivery_status.trim())
+    ? row.delivery_status.trim()
+    : (row.order_status || 'Pending');
 
   return {
     id: txId,
@@ -94,12 +109,15 @@ function mapTransactionRow(row, customersById, categoriesByTxId) {
     displayId: code || `#${txId}`,
     date: row.created_at ?? null,
     customerId: row.customer_id ?? null,
-    customer: customerRecord?.customer_name || (row.customer_id != null ? `Customer #${row.customer_id}` : '—'),
-    deliveryAddress: row.delivery_address ?? '',
+    customer: directCustomerName || customerRecord?.customer_name || (row.customer_id != null ? `Customer #${row.customer_id}` : '—'),
+    deliveryAddress: directShippingAddr || fallbackDeliveryAddr || '—',
     total: row.total_amount ?? 0,
     paymentAmount: row.payment_amount ?? 0,
     paymentMethod: row.payment_method || '—',
-    status: row.order_status || 'Order Placed',
+    driverId: row.deliverer_driver_id ?? null,
+    assignedDriver,
+    deliveryStatus,
+    status: deliveryStatus,
     deliveryDate: row.delivery_date ?? null,
     processedBy: row.processed_by ?? null,
     productTypes: categoriesByTxId.get(txId) ?? [],
@@ -109,10 +127,10 @@ function mapTransactionRow(row, customersById, categoriesByTxId) {
 async function loadData() {
   showMessage('Loading transactions…');
   try {
-    const [txRes, detailSummaryRes, customerRes, productRes, bomRes, rawRes] = await Promise.all([
+    const [txRes, detailSummaryRes, customerRes, productRes, bomRes, rawRes, staffRes] = await Promise.all([
       supabase
         .from(TABLES.transactions)
-        .select('transaction_id, txn_code, customer_id, delivery_address, total_amount, payment_amount, payment_method, order_status, delivery_date, processed_by, created_at')
+        .select('transaction_id, txn_code, tnx_code, customer_id, customer_name, delivery_address, shipping_address, total_amount, payment_amount, payment_method, order_status, delivery_status, delivery_date, deliverer_driver_id, processed_by, created_at')
         .order('created_at', { ascending: false })
         .order('transaction_id', { ascending: false }),
       supabase
@@ -130,6 +148,9 @@ async function loadData() {
       supabase
         .from(TABLES.rawMaterials)
         .select('id, material_name, variation_quantity, "re-order_level", material_unit'),
+      supabase
+        .from(TABLES.staff)
+        .select('staff_id, staff_code, full_name, position'),
     ]);
 
     if (txRes.error) throw txRes.error;
@@ -141,6 +162,12 @@ async function loadData() {
     state.productsById = new Map(
       (productRes.data ?? []).map(p => [p.product_id, p])
     );
+    state.staffById = new Map(
+      (staffRes.data ?? []).map(s => [s.staff_id, s])
+    );
+    state.deliveryDrivers = (staffRes.data ?? [])
+      .filter(s => String(s.position ?? '').trim().toLowerCase() === 'dispatch staff')
+      .sort((a, b) => String(a.full_name ?? '').localeCompare(String(b.full_name ?? '')));
 
     const categoriesByTxId = new Map();
     (detailSummaryRes.data ?? []).forEach(d => {
@@ -157,7 +184,7 @@ async function loadData() {
     }
 
     state.transactions = (txRes.data ?? []).map(row =>
-      mapTransactionRow(row, state.customersById, categoriesByTxId)
+      mapTransactionRow(row, state.customersById, state.staffById, categoriesByTxId)
     );
 
     const txById = new Map(state.transactions.map(t => [t.id, t]));
@@ -217,9 +244,9 @@ async function loadData() {
     });
     state.materialRequirements = materialRows;
 
-    const statusSet = new Set(DEFAULT_ORDER_STATUSES);
+    const statusSet = new Set(DEFAULT_DELIVERY_STATUSES);
     state.transactions.forEach(tx => {
-      if (tx.status) statusSet.add(tx.status);
+      if (tx.deliveryStatus) statusSet.add(tx.deliveryStatus);
     });
     state.statuses = Array.from(statusSet);
 
@@ -242,22 +269,24 @@ async function loadData() {
 async function updateStatus(id, status, selectEl) {
   const tx = state.transactions.find(t => String(t.id) === String(id));
   if (!tx) return;
-  const previous = tx.status;
+  const previous = tx.deliveryStatus;
 
-  tx.status = status; // optimistic update
+  tx.deliveryStatus = status; // optimistic update
+  tx.status = status;
   selectEl.disabled = true;
   try {
     const { error } = await supabase
       .from(TABLES.transactions)
-      .update({ order_status: status })
+      .update({ delivery_status: status })
       .eq('transaction_id', tx.id);
 
     if (error) throw error;
   } catch (err) {
-    console.error('Failed to update order status:', err);
-    tx.status = previous; // roll back
+    console.error('Failed to update delivery status:', err);
+    tx.deliveryStatus = previous; // roll back
+    tx.status = previous;
     selectEl.value = previous;
-    alert('Status wasn’t saved. Try again.');
+    alert('Delivery status wasn’t saved. Try again.');
   } finally {
     selectEl.disabled = false;
   }
@@ -386,14 +415,75 @@ function renderStockStatusCell(item) {
   return span;
 }
 
+async function updateDriver(id, driverIdRaw, selectEl) {
+  const tx = state.transactions.find(t => String(t.id) === String(id));
+  if (!tx) return;
+  const previousId = tx.driverId;
+  const previousName = tx.assignedDriver;
+  const nextId = driverIdRaw === '' ? null : Number(driverIdRaw);
+  const driverRecord = nextId != null ? state.staffById.get(nextId) : null;
+
+  tx.driverId = nextId;
+  tx.assignedDriver = driverRecord?.full_name || (nextId != null ? `Driver #${nextId}` : 'Unassigned');
+  selectEl.disabled = true;
+  try {
+    const { error } = await supabase
+      .from(TABLES.transactions)
+      .update({ deliverer_driver_id: nextId })
+      .eq('transaction_id', tx.id);
+
+    if (error) throw error;
+  } catch (err) {
+    console.error('Failed to update delivery driver:', err);
+    tx.driverId = previousId;
+    tx.assignedDriver = previousName;
+    selectEl.value = previousId != null ? String(previousId) : '';
+    alert('Delivery driver wasn’t saved. Try again.');
+  } finally {
+    selectEl.disabled = false;
+  }
+}
+
+function renderDriverCell(tx) {
+  const select = document.createElement('select');
+  select.className = 'input driver-select';
+  select.setAttribute('aria-label', `Delivery driver for order ${tx.displayId}`);
+
+  const unassignedOpt = document.createElement('option');
+  unassignedOpt.value = '';
+  unassignedOpt.textContent = 'Unassigned';
+  select.appendChild(unassignedOpt);
+
+  const driverOptions = [...state.deliveryDrivers];
+  if (tx.driverId != null && !driverOptions.some(d => String(d.staff_id) === String(tx.driverId))) {
+    const existing = state.staffById.get(tx.driverId);
+    driverOptions.unshift({
+      staff_id: tx.driverId,
+      full_name: existing?.full_name || `Driver #${tx.driverId}`,
+    });
+  }
+
+  driverOptions.forEach(driver => {
+    const opt = document.createElement('option');
+    opt.value = String(driver.staff_id);
+    opt.textContent = driver.full_name || driver.staff_code || `Staff #${driver.staff_id}`;
+    select.appendChild(opt);
+  });
+
+  select.value = tx.driverId != null ? String(tx.driverId) : '';
+  select.addEventListener('change', e => updateDriver(tx.id, e.target.value, select));
+  return select;
+}
+
 function renderStatusCell(tx) {
   const select = document.createElement('select');
   select.className = 'input status-select';
-  select.setAttribute('aria-label', `Status for order ${tx.displayId}`);
+  select.setAttribute('aria-label', `Delivery status for order ${tx.displayId}`);
 
-  const options = state.statuses.includes(tx.status)
+  const current = tx.deliveryStatus || 'Pending';
+  const options = state.statuses.includes(current)
     ? state.statuses
-    : [tx.status, ...state.statuses];
+    : [current, ...state.statuses];
 
   options.forEach(status => {
     const opt = document.createElement('option');
@@ -401,7 +491,7 @@ function renderStatusCell(tx) {
     opt.textContent = status;
     select.appendChild(opt);
   });
-  select.value = tx.status;
+  select.value = current;
   select.addEventListener('change', e => updateStatus(tx.id, e.target.value, select));
   return select;
 }

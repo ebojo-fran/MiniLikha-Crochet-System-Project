@@ -115,6 +115,9 @@
                                         </span>
                                     </label>
                                     <small class="text-muted" id="product-image-help">PNG, JPG, WEBP, or GIF; up to 5 MB</small>
+                                    <button type="button" class="add-link adjust-image-link" id="adjust-product-image" hidden>
+                                        Adjust position &amp; size
+                                    </button>
                                 </div>
 
                                 <div class="product-fields">
@@ -153,21 +156,13 @@
 
                             <div class="form-group">
                                 <label class="form-label" for="product-description">Description</label>
-                                <textarea class="form-control" id="product-description" name="description" rows="1"
+                                <textarea class="form-control" id="product-description" name="description" rows="3"
                                           placeholder="Short description of the product"></textarea>
                             </div>
 
-                            <!-- Price and Low Stock side by side -->
-                            <div class="form-row">
-                                <div class="form-group">
-                                    <label class="form-label" for="product-price">Price (₱)</label>
-                                    <input type="number" class="form-control" id="product-price" name="price" value="0" min="0" step="0.01" required>
-                                </div>
-
-                                <div class="form-group">
-                                    <label class="form-label" for="lowstock-threshold">Low Stock</label>
-                                    <input type="number" class="form-control" id="lowstock-threshold" name="lowStock" value="0" min="0" step="1" required>
-                                </div>
+                            <div class="form-group">
+                                <label class="form-label" for="product-price">Price (₱)</label>
+                                <input type="number" class="form-control" id="product-price" name="price" value="0" min="0" step="0.01" required>
                             </div>
 
                             <div class="form-field form-check">
@@ -180,6 +175,12 @@
                                 <button type="button" class="add-link" id="add-variation">
                                     Add Variation
                                 </button>
+                            </div>
+                            <div class="bulk-variation-bar" id="bulk-variation-bar" hidden>
+                                <span class="bulk-variation-label">Apply to all variations</span>
+                                <input type="number" class="form-control bulk-variation-input" id="bulk-variation-qty" min="0" step="1" placeholder="Quantity" aria-label="Quantity for all variations">
+                                <input type="number" class="form-control bulk-variation-input" id="bulk-variation-lowstock" min="0" step="1" placeholder="Low Stock" aria-label="Low stock threshold for all variations">
+                                <button type="button" class="btn bulk-variation-btn" id="bulk-variation-apply">Apply</button>
                             </div>
                             <div class="variation-list" id="variation-list"></div>
 
@@ -201,12 +202,13 @@
                         <!-- ===== MATERIALS TAB ===== -->
                         <div class="tab-pane fade" id="materials-pane" role="tabpanel">
                             <div id="standard-materials-section">
-                                <div class="material-header">
-                                    <span class="section-label">Raw Materials</span>
+                                <div class="materials-sticky-top">
+                                    <div class="material-header">
+                                        <span class="section-label">Materials per Variation</span>
+                                    </div>
+                                    <p class="text-muted mb-0 materials-subhint">Select the raw materials, colors, and quantities used by each product variation.</p>
                                 </div>
-                                <div class="material-options" id="material-options">
-                                    <p class="text-muted mb-0">Loading raw materials...</p>
-                                </div>
+                                <div class="material-options" id="material-options" hidden></div>
                                 <div class="material-requirements" id="material-requirements"></div>
                             </div>
 
@@ -232,6 +234,11 @@
                                 <div class="material-options" id="custom-color-options">
                                     <p class="text-muted mb-0">Select at least one yarn above to choose colors.</p>
                                 </div>
+
+                                <div class="material-header custom-color-header">
+                                    <span class="section-label">Quantity per Part</span>
+                                </div>
+                                <div class="material-requirements" id="custom-material-requirements"></div>
                             </div>
                         </div>
 
@@ -276,6 +283,44 @@
                 <div class="dialog-footer">
                     <button type="button" class="btn cancel-btn" id="cancel-delete">Cancel</button>
                     <button type="button" class="btn delete-btn" id="confirm-delete">Delete</button>
+                </div>
+            </dialog>
+
+            <!-- ===== Image Position & Size Adjuster popup ===== -->
+            <dialog class="product-details image-adjust-dialog" id="image-adjust-dialog">
+                <div class="dialog-header">
+                    <h5 id="image-adjust-title">Adjust Image</h5>
+                    <button type="button" class="btn-close" id="close-image-adjust" aria-label="Close"></button>
+                </div>
+
+                <div class="dialog-body image-adjust-body">
+                    <p class="image-adjust-hint">Drag the image or use the sliders below to adjust position and size.</p>
+                    <div class="image-adjust-stage">
+                        <canvas id="image-adjust-canvas" width="260" height="260"></canvas>
+                    </div>
+
+                    <div class="image-adjust-controls">
+                        <label class="adjust-slider-row">
+                            <span>Size <strong id="adjust-zoom-val">100%</strong></span>
+                            <input type="range" id="adjust-zoom" min="100" max="300" step="1" value="100">
+                        </label>
+                        <label class="adjust-slider-row">
+                            <span>Horizontal</span>
+                            <input type="range" id="adjust-x" min="-100" max="100" step="1" value="0">
+                        </label>
+                        <label class="adjust-slider-row">
+                            <span>Vertical</span>
+                            <input type="range" id="adjust-y" min="-100" max="100" step="1" value="0">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="dialog-footer image-adjust-footer">
+                    <button type="button" class="btn cancel-btn" id="adjust-reset">Reset</button>
+                    <div class="image-adjust-footer-right">
+                        <button type="button" class="btn cancel-btn" id="adjust-cancel">Cancel</button>
+                        <button type="button" class="btn next-btn" id="adjust-apply">Apply</button>
+                    </div>
                 </div>
             </dialog>
 
