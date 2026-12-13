@@ -287,6 +287,12 @@ body {
 .sales-table tbody tr.row-cancelled td:first-child {
   box-shadow: inset 3px 0 0 #dc2626;
 }
+.sales-table tbody tr.mat-group-start td {
+  border-top: 2px solid #f0d5e2;
+}
+.sales-table td.cell-grouped-empty {
+  border-top-color: transparent;
+}
 
 .driver-select,
 .status-select {

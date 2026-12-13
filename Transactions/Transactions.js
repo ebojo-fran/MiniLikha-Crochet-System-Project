@@ -38,13 +38,14 @@ const COLUMNS = [
 ];
 
 const MATERIAL_COLUMNS = [
-  { key: 'txnCode',        label: 'Txn Code',        className: 'cell-code' },
-  { key: 'orderedProduct', label: 'Ordered Product' },
-  { key: 'orderQty',       label: 'Order Qty',       className: 'num' },
-  { key: 'materialName',   label: 'Material Name' },
-  { key: 'qtyRequiredText',label: 'Qty Required',    className: 'num' },
-  { key: 'availableStock', label: 'Available Stock', className: 'num' },
-  { key: 'stockStatus',    label: 'Stock Status',    className: 'center', render: renderStockStatusCell },
+  { key: 'txnCode',           label: 'Txn Code',        className: 'cell-code' },
+  { key: 'orderedProduct',    label: 'Ordered Product' },
+  { key: 'materialName',      label: 'Material' },
+  { key: 'materialVariation', label: 'Variations' },
+  { key: 'orderQty',          label: 'Qty',             className: 'num' },
+  { key: 'qtyRequiredText',   label: 'Qty Required',    className: 'num' },
+  { key: 'availableStock',    label: 'Available Stock', className: 'num' },
+  { key: 'stockStatus',       label: 'Stock Status',    className: 'center', render: renderStockStatusCell },
 ];
 
 /* ==========================================================
@@ -252,16 +253,18 @@ async function loadData() {
         .order('transaction_id', { ascending: false }),
       supabase
         .from(TABLES.transactionDetails)
-        .select('detail_id, transaction_id, product_id, variation_name, quantity'),
+        .select('detail_id, transaction_id, product_id, variation_name, quantity, custom_options, custom_notes')
+        .order('detail_id', { ascending: false }),
       supabase
         .from(TABLES.customers)
         .select('customer_id, customer_name'),
       supabase
         .from(TABLES.products)
-        .select('product_id, product_name, product_category, product_sku'),
+        .select('product_id, product_name, product_category, product_sku, customizable'),
       supabase
         .from(TABLES.materialsRequired)
-        .select('requirement_id, product_id, material_id, material_name, color, quantity_required, unit'),
+        .select('requirement_id, product_id, material_id, material_name, color, quantity_required, unit')
+        .order('requirement_id', { ascending: true }),
       supabase
         .from(TABLES.rawMaterials)
         .select('id, material_name, variation_quantity, "re-order_level", material_unit'),
@@ -318,23 +321,139 @@ async function loadData() {
       bomByProductId.get(req.product_id).push(req);
     });
 
+    const parseReqColorTag = (rawColor) => {
+      const str = String(rawColor ?? '').trim();
+      const m = str.match(/^\[([^\]]+)\]\s*(.*)$/);
+      if (m) {
+        return { varTag: m[1].trim(), color: m[2].trim() };
+      }
+      return { varTag: '', color: str };
+    };
+
     const materialRows = [];
     (detailSummaryRes.data ?? []).forEach(detail => {
       const tx = txById.get(detail.transaction_id);
       if (!tx) return;
+      const stLower = String(tx.deliveryStatus || '').toLowerCase();
+      if (stLower === 'cancelled' || stLower === 'canceled' || stLower === 'void') return;
+
       const product = state.productsById.get(detail.product_id);
       const productName = product?.product_name || `Product #${detail.product_id}`;
       const variation = String(detail.variation_name ?? '').trim();
-      const orderedProduct = variation && variation.toLowerCase() !== 'default'
+      const varLower = variation.toLowerCase();
+      const orderedProduct = variation && varLower !== 'default'
         ? `${variation} ${productName}`
         : productName;
       const orderQty = Number(detail.quantity) || 0;
-      const reqs = bomByProductId.get(detail.product_id) ?? [];
+      const allReqs = bomByProductId.get(detail.product_id) ?? [];
+      if (!allReqs.length || orderQty <= 0) return;
 
-      reqs.forEach(req => {
+      // Filter materials_required to match the ordered variation / custom options cleanly
+      const parsedReqs = allReqs.map(req => ({ req, ...parseReqColorTag(req.color) }));
+      const hasVarTags = parsedReqs.some(p => p.varTag);
+
+      // Extract chosen yarn type and colors from custom_options / custom_notes
+      const customEntries = detail.custom_options && typeof detail.custom_options === 'object'
+        ? Object.entries(detail.custom_options)
+        : [];
+      const customText = [
+        ...customEntries.map(([k, v]) => `${k} ${v}`),
+        String(detail.custom_notes || ''),
+      ].join(' ').toLowerCase();
+
+      const chosenYarnEntry = customEntries.find(([k]) => /yarn/i.test(String(k)));
+      const chosenYarnText = chosenYarnEntry
+        ? String(chosenYarnEntry[1] || '').trim().toLowerCase()
+        : '';
+
+      const isYarnMaterial = (name) => /yarn/i.test(String(name || ''));
+
+      let matchedReqs;
+      if (product?.customizable) {
+        // For customizable products: ONLY record the chosen yarn type + chosen colors + shared non-yarn materials
+        const byMatName = new Map();
+        parsedReqs.forEach(p => {
+          const matName = String(p.req.material_name || p.req.material_id || '').trim();
+          const key = matName.toLowerCase();
+          if (!byMatName.has(key)) byMatName.set(key, { matName, items: [] });
+          byMatName.get(key).items.push(p);
+        });
+
+        // Separate yarn groups from non-yarn groups
+        const yarnGroups = [];
+        const otherGroups = [];
+        for (const grp of byMatName.values()) {
+          if (isYarnMaterial(grp.matName)) yarnGroups.push(grp);
+          else otherGroups.push(grp);
+        }
+
+        // Pick ONLY the chosen yarn type (never all yarn types)
+        let selectedYarnGroups = [];
+        if (yarnGroups.length > 0) {
+          const exactYarn = yarnGroups.filter(g => {
+            const gLower = g.matName.toLowerCase();
+            const shortYarn = gLower.replace(/\s*yarn\s*/g, '').trim();
+            if (chosenYarnText && (gLower.includes(chosenYarnText) || chosenYarnText.includes(shortYarn))) return true;
+            if (customText && shortYarn && customText.includes(shortYarn)) return true;
+            return false;
+          });
+          if (exactYarn.length > 0) {
+            selectedYarnGroups = [exactYarn[0]];
+          } else {
+            // Default to Milk Cotton Yarn if available, otherwise first yarn type only
+            const milkCotton = yarnGroups.find(g => g.matName.toLowerCase().includes('milk cotton'));
+            selectedYarnGroups = [milkCotton || yarnGroups[0]];
+          }
+        }
+
+        matchedReqs = [];
+        const pickColorsForGroup = (items) => {
+          if (items.length <= 1) return items;
+          const byCustomColor = customText
+            ? items.filter(p => p.color && p.color.toLowerCase() !== 'no color' && customText.includes(p.color.toLowerCase()))
+            : [];
+          if (byCustomColor.length > 0) return byCustomColor;
+          const byVarColor = varLower
+            ? items.filter(p => p.color && (p.color.toLowerCase() === varLower || varLower.includes(p.color.toLowerCase())))
+            : [];
+          if (byVarColor.length > 0) return byVarColor;
+          const general = items.filter(p => !p.color || p.color.toLowerCase() === 'no color');
+          return general.length > 0 ? general : [items[0]];
+        };
+
+        selectedYarnGroups.forEach(g => matchedReqs.push(...pickColorsForGroup(g.items)));
+        otherGroups.forEach(g => matchedReqs.push(...pickColorsForGroup(g.items)));
+      } else if (hasVarTags && variation && varLower !== 'default') {
+        const taggedMatch = parsedReqs.filter(p => !p.varTag || p.varTag.toLowerCase() === varLower);
+        matchedReqs = taggedMatch.length > 0 ? taggedMatch : parsedReqs;
+      } else {
+        // Group by material_name; if a material has multiple color rows and variation specifies a color, pick only matching color(s)
+        const byMatName = new Map();
+        parsedReqs.forEach(p => {
+          const key = String(p.req.material_name || p.req.material_id || '').trim().toLowerCase();
+          if (!byMatName.has(key)) byMatName.set(key, []);
+          byMatName.get(key).push(p);
+        });
+        matchedReqs = [];
+        for (const group of byMatName.values()) {
+          if (group.length <= 1) {
+            matchedReqs.push(...group);
+            continue;
+          }
+          const byVarColor = group.filter(p => p.color && varLower && (p.color.toLowerCase() === varLower || varLower.includes(p.color.toLowerCase())));
+          if (byVarColor.length > 0) {
+            matchedReqs.push(...byVarColor);
+            continue;
+          }
+          const general = group.filter(p => !p.color || p.color.toLowerCase() === 'no color');
+          matchedReqs.push(...(general.length > 0 ? general : [group[0]]));
+        }
+      }
+
+      matchedReqs.forEach(({ req, color }) => {
         const baseline = Number(req.quantity_required) || 0;
         if (baseline <= 0) return;
-        const totalRequired = baseline * orderQty;
+        const totalRequired = Math.round(baseline * orderQty * 100) / 100;
         const raw =
           rawById.get(String(req.material_id ?? '').trim()) ||
           rawByName.get(String(req.material_name ?? '').trim().toLowerCase());
@@ -347,20 +466,35 @@ async function loadData() {
           : availableStock <= reorderLevel
             ? 'Low Stock'
             : 'In Stock';
-        const colorSuffix = req.color && String(req.color).trim() ? ` (${req.color.trim()})` : '';
+        const materialName = String(req.material_name || raw?.material_name || 'Material').trim();
+        const materialVariation = color && color.toLowerCase() !== 'no color' ? color : 'No Color';
 
         materialRows.push({
+          txId: tx.id,
+          detailId: detail.detail_id,
           txnCode: tx.displayId,
           date: tx.date,
           productCategory: product?.product_category?.trim() || '',
           orderedProduct,
+          materialName,
+          materialVariation,
           orderQty,
-          materialName: `${req.material_name || raw?.material_name || 'Material'}${colorSuffix}`,
           qtyRequiredText: `${totalRequired}${unitLabel}`,
           availableStock,
           stockStatus,
         });
       });
+    });
+
+    // Sort newest transactions first, then keep each transaction -> ordered product -> material grouped cleanly
+    materialRows.sort((a, b) => {
+      const dateDiff = new Date(b.date || 0) - new Date(a.date || 0);
+      if (dateDiff !== 0) return dateDiff;
+      if (String(a.txnCode) !== String(b.txnCode)) return String(b.txnCode).localeCompare(String(a.txnCode));
+      if (a.detailId !== b.detailId) return a.detailId - b.detailId;
+      const matCmp = a.materialName.localeCompare(b.materialName);
+      if (matCmp !== 0) return matCmp;
+      return a.materialVariation.localeCompare(b.materialVariation);
     });
     state.materialRequirements = materialRows;
 
@@ -611,9 +745,29 @@ function renderBody() {
   const rows = getFiltered();
   const frag = document.createDocumentFragment();
 
-  rows.forEach(item => {
+  let prevTxnKey = null;
+  let prevProdKey = null;
+  let prevMatKey = null;
+
+  rows.forEach((item, rowIndex) => {
     const tr = document.createElement('tr');
-    if (state.section === 'transactions') {
+    const isMaterials = state.section === 'materials';
+    let hideTxn = false;
+    let hideProd = false;
+    let hideMat = false;
+
+    if (isMaterials) {
+      const txnKey = String(item.txnCode ?? '');
+      const prodKey = `${txnKey}||${item.detailId ?? item.orderedProduct}`;
+      const matKey = `${prodKey}||${item.materialName}`;
+      hideTxn = txnKey === prevTxnKey;
+      hideProd = prodKey === prevProdKey;
+      hideMat = matKey === prevMatKey;
+      if (!hideTxn && rowIndex > 0) tr.classList.add('mat-group-start');
+      prevTxnKey = txnKey;
+      prevProdKey = prodKey;
+      prevMatKey = matKey;
+    } else if (state.section === 'transactions') {
       const statusLower = String(item.deliveryStatus || '').toLowerCase();
       if (statusLower === 'cancelled' || statusLower === 'canceled') {
         tr.classList.add('row-cancelled');
@@ -624,10 +778,18 @@ function renderBody() {
         }
       }
     }
+
     cols.forEach(col => {
       const td = document.createElement('td');
       if (col.className) td.className = col.className;
-      if (col.render) {
+      if (isMaterials && (
+        (col.key === 'txnCode' && hideTxn) ||
+        (col.key === 'orderedProduct' && hideProd) ||
+        (col.key === 'materialName' && hideMat)
+      )) {
+        td.textContent = '';
+        td.classList.add('cell-grouped-empty');
+      } else if (col.render) {
         td.appendChild(col.render(item));
       } else {
         const value = item[col.key];
