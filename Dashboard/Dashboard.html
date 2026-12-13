@@ -9,30 +9,30 @@
   <link rel="stylesheet" href="Dashboard.css" />
   <link rel="stylesheet" href="../lib/figmaTheme.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script type="module" src="Dashboard.js" defer></script>
 </head>
 <body data-page="dashboard">
   <main id="main" class="page">
+    <!-- Operational Header -->
     <header class="page-header">
       <div class="page-heading">
         <h1>Dashboard</h1>
-        <p class="page-subtitle">Overview of sales, orders, and inventory (2023 – 2026)</p>
+        <p class="page-subtitle" id="today-subtitle">Live operational snapshot</p>
       </div>
       <div class="header-tools">
-        <p class="status" id="status" role="status" aria-live="polite">Loading data…</p>
         <div class="date-filter">
-          <label class="subtitle" for="date-range">Date Range</label>
+          <label class="date-label" for="date-range">Date Range</label>
           <div class="date-field">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-            <input id="date-range" type="text" placeholder="Jan 2023 – Dec 2026" readonly />
+            <input id="date-range" type="text" placeholder="All Time" readonly />
           </div>
-          <button type="button" id="date-clear" class="btn" hidden>Clear</button>
         </div>
       </div>
     </header>
 
     <div class="layout">
-      <!-- Left rail: Filters + Low Stock stacked cleanly -->
+      <!-- Left rail: Filters -->
       <aside class="side">
         <section class="card card--rail" aria-labelledby="filters-title">
           <div class="card-head card-head--band"><h2 id="filters-title">Filters</h2></div>
@@ -49,138 +49,213 @@
               <label>Month <select id="f-month"></select></label>
               <label>Category <select id="f-category"></select></label>
               <label>Product <select id="f-product"></select></label>
-              <button type="button" id="filters-reset" class="btn btn--full">Reset filters</button>
+              <div class="filter-actions">
+                <button type="submit" id="filters-apply" class="btn btn-primary btn--full">Apply</button>
+                <button type="button" id="filters-reset" class="btn btn-outline btn--full" disabled>Reset Filters</button>
+              </div>
             </form>
           </div>
         </section>
 
-        <section class="card card--rail" aria-labelledby="stock-title">
+        <!-- Active Shipments in Transit (below Filters) -->
+        <section class="card card--rail" aria-labelledby="transit-title">
           <div class="card-head card-head--band">
-            <h2 id="stock-title">Low Stock Alerts</h2>
-            <span class="subtitle" id="low-stock-count"></span>
-          </div>
-          <div class="card-body">
-            <div class="stock-filter" role="tablist" aria-label="Filter low stock items">
-              <button type="button" class="stock-chip is-active" data-stock-filter="all" aria-pressed="true">All</button>
-              <button type="button" class="stock-chip" data-stock-filter="product" aria-pressed="false">Products</button>
-              <button type="button" class="stock-chip" data-stock-filter="material" aria-pressed="false">Materials</button>
+            <div class="card-head-left">
+              <h2 id="transit-title">Active Shipments</h2>
             </div>
-            <ul id="low-stock-list" class="stock-list"></ul>
+            <span class="pill-count" id="transit-count">0 parcels</span>
           </div>
+          <ul id="transit-list" class="transit-list">
+            <li class="empty-cell">Loading active shipments…</li>
+          </ul>
+        </section>
+
+        <!-- Low Stock Alerts (below Active Shipments) -->
+        <section class="card card--rail" aria-labelledby="alerts-feed-title">
+          <div class="card-head card-head--band">
+            <div class="card-head-left">
+              <h2 id="alerts-feed-title">Low Stock Alerts</h2>
+            </div>
+            <span class="pill-count" id="alerts-feed-count">0 items</span>
+          </div>
+          <div class="rail-chip-bar">
+            <div class="chip-group" id="alert-feed-chips" role="tablist" aria-label="Filter low stock alerts">
+              <button type="button" class="chip is-active" data-alert-mode="all" aria-pressed="true">All</button>
+              <button type="button" class="chip" data-alert-mode="product" aria-pressed="false">Products</button>
+              <button type="button" class="chip" data-alert-mode="material" aria-pressed="false">Materials</button>
+            </div>
+          </div>
+          <ul id="alerts-feed-list" class="alert-feed-list">
+            <li class="empty-cell">Loading alerts…</li>
+          </ul>
         </section>
       </aside>
 
-      <!-- Main dashboard canvas organized into aligned rows -->
+      <!-- Main Operational Content -->
       <div class="content">
-        <!-- Row 1: KPI summary strip -->
-        <section class="kpis" aria-label="Key figures">
-          <article class="card kpi" id="kpi-revenue">
-            <h2 class="kpi-label">Total Sales</h2>
-            <p class="kpi-value" data-value>—</p>
-            <div class="kpi-bars" data-bars aria-hidden="true"></div>
-          </article>
-          <article class="card kpi" id="kpi-orders">
-            <h2 class="kpi-label">Total Orders</h2>
-            <p class="kpi-value" data-value>—</p>
-            <div class="kpi-bars" data-bars aria-hidden="true"></div>
-          </article>
-          <article class="card kpi" id="kpi-customers">
-            <h2 class="kpi-label">Total Customers</h2>
-            <p class="kpi-value" data-value>—</p>
-            <div class="kpi-bars" data-bars aria-hidden="true"></div>
-          </article>
-          <article class="card kpi" id="kpi-pending">
-            <h2 class="kpi-label">Pending Orders</h2>
-            <p class="kpi-value" data-value>—</p>
-            <div class="kpi-bars" data-bars aria-hidden="true"></div>
-          </article>
-          <article class="card kpi" id="kpi-products">
-            <h2 class="kpi-label">Active Products</h2>
-            <p class="kpi-value" data-value>—</p>
-            <div class="kpi-bars" data-bars aria-hidden="true"></div>
-          </article>
-        </section>
+    <!-- 1. Top Operational KPI Cards (5 Cards in 1 Row) -->
+    <section class="kpis" aria-label="Live operational KPIs">
+      <article class="card kpi kpi--action" id="kpi-fulfill">
+        <span class="kpi-label">Orders to Fulfill</span>
+        <p class="kpi-value" data-value>—</p>
+        <p class="kpi-sub" data-sub>Order Placed &amp; Processing</p>
+      </article>
+      <article class="card kpi kpi--info" id="kpi-shipped">
+        <span class="kpi-label">Parcels Out with Courier</span>
+        <p class="kpi-value" data-value>—</p>
+        <p class="kpi-sub" data-sub>Shipped &amp; awaiting delivery</p>
+      </article>
+      <article class="card kpi kpi--pink" id="kpi-today-sales">
+        <span class="kpi-label">Today's Sales Revenue</span>
+        <p class="kpi-value" data-value>—</p>
+        <p class="kpi-sub" data-sub>Net sales recorded today</p>
+      </article>
+      <article class="card kpi kpi--warn" id="kpi-low-stock">
+        <span class="kpi-label">Low / Out-of-Stock Alerts</span>
+        <p class="kpi-value" data-value>—</p>
+        <p class="kpi-sub" data-sub>Products &amp; raw materials</p>
+      </article>
+      <article class="card kpi kpi--success" id="kpi-customers-rating">
+        <span class="kpi-label">Customers &amp; Store Rating</span>
+        <p class="kpi-value" data-value>—</p>
+        <p class="kpi-sub" data-sub>Registered buyers &amp; star avg</p>
+      </article>
+    </section>
 
-        <!-- Row 2: Monthly Trend (wide) + Sales by Category (side) -->
-        <section class="row-primary" aria-label="Primary charts">
-          <section class="card chart-card" aria-labelledby="trend-title">
-            <div class="card-head">
-              <h2 id="trend-title">Sales per Month (2024 – 2026)</h2>
-              <ul class="chart-legend" id="trend-legend"></ul>
-            </div>
-            <div class="chart-box">
-              <svg id="trend-chart" class="chart" viewBox="0 0 640 250" role="img" aria-label="Monthly sales by year"></svg>
-              <p class="chart-empty" hidden>No sales for the selected filters.</p>
-            </div>
-          </section>
+    <!-- 2. Full-Width Sales Line Chart -->
+    <section class="card" aria-labelledby="week-trend-title">
+      <div class="card-head">
+        <div>
+          <h2 id="week-trend-title">Sales</h2>
+          <p class="card-sub" id="week-trend-sub">Daily sales revenue over the last 7 days</p>
+        </div>
+      </div>
+      <div class="chart-stage">
+        <canvas id="week-trend-chart"></canvas>
+        <p class="chart-empty" id="week-trend-empty" hidden>No sales recorded for the selected period.</p>
+      </div>
+    </section>
 
-          <section class="card chart-card" aria-labelledby="donut-title">
-            <div class="card-head">
-              <h2 id="donut-title">Sales by Category</h2>
-            </div>
-            <div class="donut-wrap">
-              <svg id="donut" class="donut" viewBox="0 0 120 120" role="img" aria-label="Revenue by category"></svg>
-              <ul id="donut-legend" class="legend"></ul>
-            </div>
-          </section>
-        </section>
-
-        <!-- Row 3: 3-column performance row -->
-        <section class="row-secondary" aria-label="Performance breakdowns">
-          <section class="card" aria-labelledby="customers-title">
-            <div class="card-head">
-              <h2 id="customers-title">Top Customers</h2>
-              <span class="subtitle">Top 5 by spend</span>
-            </div>
-            <ol id="customer-list" class="ranking"></ol>
-          </section>
-
-          <section class="card" aria-labelledby="products-title">
-            <div class="card-head">
-              <h2 id="products-title">Top Products</h2>
-              <span class="subtitle">Top 5 by sales</span>
-            </div>
-            <ol id="product-list" class="ranking"></ol>
-          </section>
-
-          <section class="card chart-card" aria-labelledby="quarter-title">
-            <div class="card-head">
-              <h2 id="quarter-title">Quarterly Performance</h2>
-              <ul class="chart-legend" id="quarter-legend"></ul>
-            </div>
-            <div class="chart-box">
-              <svg id="quarter-chart" class="chart" viewBox="0 0 640 250" role="img" aria-label="Quarterly sales by year"></svg>
-              <p class="chart-empty" hidden>No sales for the selected filters.</p>
-            </div>
-          </section>
-        </section>
-
-        <!-- Row 4: Full-width Recent Transactions table -->
-        <section class="card card--table sales" aria-labelledby="sales-title">
-          <div class="card-head card-head--band">
-            <h2 id="sales-title">Recent Transactions</h2>
-            <span class="subtitle" id="sales-subtitle"></span>
+    <!-- 3. Top 5 Best-Selling Products & Top 5 Customers -->
+    <section class="row-widgets" aria-label="Top performers">
+      <!-- Top 5 Best-Selling Products -->
+      <section class="card" aria-labelledby="top-products-title">
+        <div class="card-head">
+          <div>
+            <h2 id="top-products-title">Top 5 Best-Selling Products</h2>
+            <p class="card-sub">Highest-revenue crochet designs &amp; stock status</p>
           </div>
-          <div class="table-scroll">
-            <table class="sales-table">
-              <thead>
-                <tr>
-                  <th scope="col">Date</th>
-                  <th scope="col">Transaction</th>
-                  <th scope="col">Customer</th>
-                  <th scope="col">Products</th>
-                  <th scope="col" class="num">Qty</th>
-                  <th scope="col" class="num">Amount</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody id="sales-body"></tbody>
-            </table>
+          <a href="../Inventory/Inventory.html" class="link-more">Inventory →</a>
+        </div>
+        <ol id="top-products-list" class="ranking-list">
+          <li class="empty-cell">Loading products…</li>
+        </ol>
+      </section>
+
+      <!-- Top 5 Customers -->
+      <section class="card" aria-labelledby="top-customers-title">
+        <div class="card-head">
+          <div>
+            <h2 id="top-customers-title">Top 5 Customers</h2>
+            <p class="card-sub">Highest-spending &amp; most frequent buyers</p>
           </div>
-        </section>
+          <a href="../Customer Management/CustomerManagement.html" class="link-more">Customers →</a>
+        </div>
+        <ol id="top-customers-list" class="ranking-list">
+          <li class="empty-cell">Loading customers…</li>
+        </ol>
+      </section>
+    </section>
+
+    <!-- 4. Full-Width Recent Transactions (Today Only) -->
+    <section class="row-queues" aria-label="Recent transactions today">
+      <section class="card card--table" aria-labelledby="orders-queue-title">
+        <div class="card-head card-head--band">
+          <div class="card-head-left">
+            <h2 id="orders-queue-title">Recent Transactions</h2>
+            <span class="pill-count" id="orders-queue-count">0 orders today</span>
+          </div>
+          <div class="card-head-right">
+            <a href="../Transactions/Transactions.html" class="link-more">All Orders →</a>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="ops-table">
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Customer</th>
+                <th>Items</th>
+                <th class="num">Total</th>
+                <th class="center">Payment</th>
+                <th class="center">Status</th>
+                <th>Courier &amp; Tracking</th>
+              </tr>
+            </thead>
+            <tbody id="orders-queue-body">
+              <tr><td colspan="7" class="empty-cell">Loading today's transactions…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
       </div>
     </div>
   </main>
+
+  <!-- Quick Order Action Modal (Update Status / Waybill directly from Dashboard) -->
+  <div id="order-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="modal-title">Update Order</h2>
+          <p class="modal-sub" id="modal-sub">—</p>
+        </div>
+        <button type="button" id="modal-close" class="modal-close" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-summary-grid" id="modal-summary"></div>
+        <div class="modal-items-box">
+          <h3>Ordered Items</h3>
+          <ul id="modal-items-list" class="modal-items-list"></ul>
+        </div>
+        <form id="modal-form" class="modal-form">
+          <div class="form-row">
+            <label for="m-status">Delivery Status</label>
+            <select id="m-status" class="control">
+              <option value="Order Placed">Order Placed</option>
+              <option value="Processing">Processing</option>
+              <option value="Shipped">Shipped</option>
+              <option value="Delivered">Delivered</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label for="m-courier">Courier Partner</label>
+              <select id="m-courier" class="control">
+                <option value="J&T Express">J&amp;T Express</option>
+                <option value="SPX Express">SPX Express</option>
+                <option value="LBC Express">LBC Express</option>
+                <option value="Flash Express">Flash Express</option>
+                <option value="Walk-in / Pickup">Walk-in / Pickup</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="m-tracking">Waybill / Tracking Number</label>
+              <input id="m-tracking" type="text" class="control mono" placeholder="e.g. JT2612130198" />
+            </div>
+          </div>
+          <p id="modal-error" class="modal-error" hidden></p>
+          <div class="modal-actions">
+            <button type="button" id="modal-cancel" class="btn btn-outline">Cancel</button>
+            <button type="submit" id="modal-save" class="btn btn-primary">Save Changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <script src="../Navigation/Navigation.js"></script>
 </body>
 </html>

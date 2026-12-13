@@ -31,6 +31,19 @@ const SEARCH_SECTION_LABELS = {
     "staff-management": "Staff Management"
 };
 
+const SEARCH_SECTION_URLS = {
+    "product-management": "../Product Management/ProductManagement.html",
+    inventory: "../Inventory/Inventory.html",
+    "customer-management": "../Customer Management/CustomerManagement.html",
+    transactions: "../Transactions/Transactions.html",
+    report: "../Reports/Reports.html",
+    "staff-management": "../Staff Management/StaffManagement.html"
+};
+
+let activePageSearchQuery = "";
+let pageSearchObserver = null;
+let pageSearchReapplyTimer = null;
+
 const REPORT_SEARCH_ITEMS = [
     { slug: "inventory-valuation", title: "Inventory Valuation & Stock Summary", sub: "Active SKUs, finished & raw units, stock value, status breakdown" },
     { slug: "low-stock", title: "Low-Stock & Reorder Alert", sub: "Items at or below reorder threshold and suggested restock" },
@@ -365,6 +378,7 @@ async function searchSectionData(section, tokens) {
                             section: "Product Management",
                             title: p.product_name || ("Product #" + p.product_id),
                             subtitle: meta || "Product",
+                            filterValue: p.product_name || p.product_sku || "",
                             href: new URL("../Product Management/ProductManagement.html", navBase).href
                         });
                     }
@@ -400,6 +414,7 @@ async function searchSectionData(section, tokens) {
                                 prod && prod.product_category ? prod.product_category : "",
                                 "Stock: " + (fg.variation_quantity ?? 0)
                             ].filter(Boolean).join(" · "),
+                            filterValue: prodName,
                             href: new URL("../Inventory/Inventory.html", navBase).href
                         });
                     }
@@ -425,6 +440,7 @@ async function searchSectionData(section, tokens) {
                                 rm.material_variation,
                                 "Stock: " + (rm.variation_quantity ?? 0) + (rm.material_unit ? " " + rm.material_unit : "")
                             ].filter(Boolean).join(" · "),
+                            filterValue: rm.material_name || rm.material_SKU || "",
                             href: new URL("../Inventory/Inventory.html", navBase).href
                         });
                     }
@@ -451,6 +467,7 @@ async function searchSectionData(section, tokens) {
                             section: "Customer Management",
                             title: c.customer_name || ("Customer #" + c.customer_id),
                             subtitle: [c.customer_email, c.customer_number, c.customer_address].filter(Boolean).join(" · "),
+                            filterValue: c.customer_name || "",
                             href: new URL("../Customer Management/CustomerManagement.html", navBase).href
                         });
                     }
@@ -493,6 +510,7 @@ async function searchSectionData(section, tokens) {
                         tx.delivery_address,
                         itemText
                     ])) {
+                        const matchedCustomer = customerName && matchesAllTokens(tokens, [customerName]);
                         results.push({
                             section: "Transactions",
                             title: code + (customerName ? " · " + customerName : ""),
@@ -501,6 +519,7 @@ async function searchSectionData(section, tokens) {
                                 tx.payment_method,
                                 tx.total_amount != null ? formatSearchPeso(tx.total_amount) : ""
                             ].filter(Boolean).join(" · "),
+                            filterValue: matchedCustomer ? customerName : code,
                             href: new URL("../Transactions/Transactions.html", navBase).href
                         });
                     }
@@ -528,6 +547,7 @@ async function searchSectionData(section, tokens) {
                             section: "Staff Management",
                             title: (s.full_name || "Staff") + (s.staff_code ? " (" + s.staff_code + ")" : ""),
                             subtitle: [s.position, s.email, s.contact_number, s.staff_address].filter(Boolean).join(" · "),
+                            filterValue: s.full_name || s.staff_code || "",
                             href: new URL("../Staff Management/StaffManagement.html", navBase).href
                         });
                     }
@@ -590,8 +610,28 @@ function renderHeaderSearchResults(query, section, results, errorMsg) {
     results.slice(0, 20).forEach((item) => {
         const link = document.createElement("a");
         link.className = "header-search-item";
-        link.href = item.href;
+        const selectedTerm = String(item.filterValue !== undefined ? item.filterValue : (item.title || query || "")).trim();
+        let targetUrl = null;
+        try {
+            targetUrl = new URL(item.href, window.location.href);
+            if (selectedTerm) targetUrl.searchParams.set("q", selectedTerm);
+            link.href = targetUrl.href;
+        } catch {
+            link.href = item.href;
+        }
         link.setAttribute("role", "option");
+
+        link.addEventListener("click", (event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (targetUrl && targetUrl.pathname === window.location.pathname) {
+                event.preventDefault();
+                closeHeaderSearch();
+                if (input) input.value = selectedTerm;
+                const clearBtn = document.getElementById("headerSearchClear");
+                if (clearBtn) clearBtn.hidden = !selectedTerm;
+                applyPageSearchFilter(selectedTerm);
+            }
+        });
 
         const main = document.createElement("span");
         main.className = "header-search-item-main";
@@ -665,6 +705,194 @@ function updateHeaderSearchPlaceholder() {
     input.placeholder = select.value === "all" ? "Search across all sections…" : "Search in " + label + "…";
 }
 
+function getElementSearchText(el) {
+    let text = (el.textContent || "").toLowerCase();
+    el.querySelectorAll("select").forEach((sel) => {
+        const opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+        if (opt && opt.textContent) text += " " + opt.textContent.toLowerCase();
+        if (sel.value) text += " " + String(sel.value).toLowerCase();
+    });
+    el.querySelectorAll("input[type='text'], input[type='search']").forEach((inp) => {
+        if (inp.value) text += " " + String(inp.value).toLowerCase();
+    });
+    return text;
+}
+
+function updatePageSearchBanner(query, matchCount) {
+    const main = document.getElementById("main");
+    if (!main) return;
+    let banner = document.getElementById("navPageSearchBanner");
+    if (!query) {
+        if (banner) banner.remove();
+        return;
+    }
+    if (!banner) {
+        banner = document.createElement("div");
+        banner.id = "navPageSearchBanner";
+        banner.className = "nav-search-banner";
+        main.insertBefore(banner, main.firstChild);
+    }
+    banner.replaceChildren();
+    const label = document.createElement("span");
+    label.textContent = `Showing results for "${query}" (${matchCount} ${matchCount === 1 ? "match" : "matches"})`;
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "nav-search-banner__clear";
+    clear.textContent = "Clear filter";
+    clear.addEventListener("click", () => {
+        const input = document.getElementById("headerSearchInput");
+        const clearBtn = document.getElementById("headerSearchClear");
+        if (input) input.value = "";
+        if (clearBtn) clearBtn.hidden = true;
+        applyPageSearchFilter("");
+        try {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has("q")) {
+                url.searchParams.delete("q");
+                window.history.replaceState({}, "", url.toString());
+            }
+        } catch {
+            // ignore history errors
+        }
+    });
+    banner.append(label, clear);
+}
+
+function disconnectPageSearchObserver() {
+    if (pageSearchObserver) {
+        pageSearchObserver.disconnect();
+        pageSearchObserver = null;
+    }
+}
+
+function attachPageSearchObserver() {
+    disconnectPageSearchObserver();
+    const main = document.getElementById("main");
+    if (!main || !activePageSearchQuery) return;
+    pageSearchObserver = new MutationObserver(() => {
+        clearTimeout(pageSearchReapplyTimer);
+        pageSearchReapplyTimer = setTimeout(() => {
+            if (activePageSearchQuery) applyPageSearchFilter(activePageSearchQuery, true);
+        }, 60);
+    });
+    pageSearchObserver.observe(main, { childList: true, subtree: true });
+}
+
+function applyPageSearchFilter(rawQuery, fromObserver = false) {
+    const query = String(rawQuery || "").trim();
+    activePageSearchQuery = query;
+    const tokens = tokenizeQuery(query);
+
+    // Pause observer while mutating hidden flags & empty rows so we don't self-trigger
+    disconnectPageSearchObserver();
+
+    const main = document.getElementById("main");
+    if (!main) return;
+
+    let totalMatches = 0;
+
+    // 1. Filter all visible data tables inside #main (excluding modals/dialogs)
+    const tbodies = Array.from(main.querySelectorAll("table tbody")).filter((tbody) => {
+        if (tbody.closest("dialog, .modal, .modal-backdrop, .row-menu")) return false;
+        const wrap = tbody.closest("[hidden]");
+        if (wrap) return false;
+        return true;
+    });
+
+    tbodies.forEach((tbody) => {
+        tbody.querySelectorAll("tr.nav-search-empty-row").forEach((r) => r.remove());
+
+        const rows = Array.from(tbody.querySelectorAll(":scope > tr")).filter((tr) => {
+            if (tr.classList.contains("state-row") || tr.querySelector("td.empty, td.state-cell")) return false;
+            return true;
+        });
+
+        if (!tokens.length) {
+            rows.forEach((tr) => { tr.hidden = false; });
+            return;
+        }
+
+        if (rows.length === 0) return;
+
+        // Group rows that belong together via rowspan (e.g. Inventory grouped products/materials)
+        const groups = [];
+        let i = 0;
+        while (i < rows.length) {
+            const lead = rows[i];
+            let span = 1;
+            lead.querySelectorAll("td[rowspan]").forEach((td) => {
+                const rs = parseInt(td.getAttribute("rowspan"), 10);
+                if (Number.isFinite(rs) && rs > span) span = rs;
+            });
+            const groupRows = rows.slice(i, i + span);
+            groups.push(groupRows);
+            i += groupRows.length;
+        }
+
+        let matchedInTable = 0;
+        groups.forEach((groupRows) => {
+            const combined = groupRows.map(getElementSearchText).join(" ");
+            const matched = tokens.every((t) => combined.includes(t));
+            groupRows.forEach((tr) => { tr.hidden = !matched; });
+            if (matched) matchedInTable += 1;
+        });
+
+        totalMatches += matchedInTable;
+
+        if (matchedInTable === 0) {
+            const tr = document.createElement("tr");
+            tr.className = "nav-search-empty-row";
+            const td = document.createElement("td");
+            td.colSpan = 20;
+            td.textContent = `No records found matching "${query}".`;
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+        }
+    });
+
+    // 2. Filter Supplier cards (Inventory -> Suppliers)
+    const suppliersGrid = document.getElementById("suppliersGrid");
+    if (suppliersGrid && !suppliersGrid.hidden) {
+        const cards = Array.from(suppliersGrid.querySelectorAll(".supplier-card"));
+        if (!tokens.length) {
+            cards.forEach((card) => { card.hidden = false; });
+        } else {
+            let matchedCards = 0;
+            cards.forEach((card) => {
+                const matched = tokens.every((t) => getElementSearchText(card).includes(t));
+                card.hidden = !matched;
+                if (matched) matchedCards += 1;
+            });
+            totalMatches += matchedCards;
+        }
+    }
+
+    // 3. Filter Dashboard Low Stock list items if present
+    const lowStockList = document.getElementById("low-stock-list");
+    if (lowStockList) {
+        const items = Array.from(lowStockList.querySelectorAll("li"));
+        if (!tokens.length) {
+            items.forEach((li) => { li.hidden = false; });
+        } else {
+            let matchedItems = 0;
+            items.forEach((li) => {
+                const matched = tokens.every((t) => getElementSearchText(li).includes(t));
+                li.hidden = !matched;
+                if (matched) matchedItems += 1;
+            });
+            totalMatches += matchedItems;
+        }
+    }
+
+    updatePageSearchBanner(query, totalMatches);
+
+    if (query) {
+        attachPageSearchObserver();
+    } else if (!fromObserver) {
+        disconnectPageSearchObserver();
+    }
+}
+
 function setupHeaderSearch(currentPage) {
     const container = document.getElementById("headerSearch");
     const select = document.getElementById("headerSearchSection");
@@ -698,6 +926,7 @@ function setupHeaderSearch(currentPage) {
         clearTimeout(headerSearchTimer);
         if (!input.value.trim()) {
             closeHeaderSearch();
+            if (activePageSearchQuery) applyPageSearchFilter("");
             return;
         }
         headerSearchTimer = setTimeout(runHeaderSearch, 200);
@@ -711,7 +940,22 @@ function setupHeaderSearch(currentPage) {
         if (event.key === "Enter") {
             event.preventDefault();
             clearTimeout(headerSearchTimer);
-            runHeaderSearch();
+            const q = input.value.trim();
+            const targetSection = select.value || "all";
+            if (!q) {
+                closeHeaderSearch();
+                applyPageSearchFilter("");
+                return;
+            }
+            // If user selected a different section in the dropdown, jump directly there with ?q=
+            if (targetSection !== "all" && targetSection !== currentPage && SEARCH_SECTION_URLS[targetSection]) {
+                const dest = new URL(SEARCH_SECTION_URLS[targetSection], navBase);
+                dest.searchParams.set("q", q);
+                window.location.href = dest.href;
+                return;
+            }
+            closeHeaderSearch();
+            applyPageSearchFilter(q);
         } else if (event.key === "Escape") {
             closeHeaderSearch();
             input.blur();
@@ -723,8 +967,30 @@ function setupHeaderSearch(currentPage) {
             input.value = "";
             clearBtn.hidden = true;
             closeHeaderSearch();
+            applyPageSearchFilter("");
+            try {
+                const url = new URL(window.location.href);
+                if (url.searchParams.has("q")) {
+                    url.searchParams.delete("q");
+                    window.history.replaceState({}, "", url.toString());
+                }
+            } catch {
+                // ignore history errors
+            }
             input.focus();
         });
+    }
+
+    // Apply ?q= query parameter automatically when arriving from a cross-section search
+    try {
+        const initialQ = new URLSearchParams(window.location.search).get("q");
+        if (initialQ && initialQ.trim()) {
+            input.value = initialQ.trim();
+            if (clearBtn) clearBtn.hidden = false;
+            applyPageSearchFilter(initialQ.trim());
+        }
+    } catch {
+        // ignore URL parse errors
     }
 }
 

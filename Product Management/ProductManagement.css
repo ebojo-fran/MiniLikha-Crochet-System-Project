@@ -99,7 +99,7 @@ body {
 /* ----- Table card ----- */
 .product-table {
     background-color: #fff;
-    border-radius: 1.25rem;
+    border-radius: 1rem;
     overflow: hidden;      /* keeps the rounded corners on the header row */
 }
 
@@ -109,28 +109,28 @@ body {
 
 .product-table th,
 .product-table td {
-    padding: 0.9rem 0.75rem;
+    padding: 0.75rem;
     border-color: var(--border);
 }
 
 .product-table th:first-child,
 .product-table td:first-child {
-    padding-left: 1.5rem;
+    padding-left: 1.25rem;
 }
 
 .product-table th:last-child,
 .product-table td:last-child {
-    padding-right: 1.5rem;
+    padding-right: 1.25rem;
 }
 
 /* Column labels row: change background-color to recolor it */
 .product-table thead th {
-    background-color: #faf8f9;
-    color: #6b6368;
-    font-size: 0.8rem;
-    font-weight: 500;
-    padding-top: 1.1rem;
-    padding-bottom: 1.1rem;
+    background-color: #fff4f7;
+    color: #b42857;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
     border-bottom: 1px solid var(--border);
 }
 

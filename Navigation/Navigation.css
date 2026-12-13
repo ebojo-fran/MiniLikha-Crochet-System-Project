@@ -545,6 +545,48 @@ body.nav-expanded #main {
   color: var(--muted);
 }
 
+/* Active page-level search filter banner & empty state */
+.nav-search-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 0.75rem;
+  background-color: #fff6f9;
+  border: 1px solid #efb9cb;
+  color: #4b1c2a;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.nav-search-banner__clear {
+  border: 1px solid #efb9cb;
+  background-color: #ffffff;
+  color: #b42857;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.nav-search-banner__clear:hover {
+  background-color: #b42857;
+  border-color: #b42857;
+  color: #ffffff;
+}
+
+.nav-search-empty-row td {
+  text-align: center !important;
+  padding: 1.75rem 1rem !important;
+  color: #78666e !important;
+  font-size: 0.85rem;
+}
+
 @media screen and (max-width: 768px) {
   .header-search {
     flex: 1 1 180px;

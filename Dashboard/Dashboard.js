@@ -1,772 +1,1033 @@
-import { supabase } from "../lib/supabaseClient.js"
+import { supabase } from '../lib/supabaseClient.js';
 
 /* =========================================================================
-   Dashboard — all data is loaded from Supabase; nothing is hard-coded.
+   MiniLikha Real-Time Operational Dashboard
    ========================================================================= */
 
-const CONFIG = {
-  lowStockThreshold: 10, // used only when an item has no reorder level of its own
-  trailingMonths: 5,     // number of bars shown on each KPI card
-  startYear: 2023,       // fixed sales reporting window: 2023 – 2026
-  endYear: 2026,
-  topN: 5,
-  recentRows: 10,
-  currency: "PHP",
-  locale: "en-PH",
-}
-
-const TARGET_YEARS = Array.from(
-  { length: CONFIG.endYear - CONFIG.startYear + 1 },
-  (_, i) => String(CONFIG.startYear + i),
-)
-
+const DELAYED_SHIPMENT_DAYS = 5;
+const TARGET_YEARS = ['2026', '2025', '2024', '2023'];
 const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-]
-const MONTHS_SHORT = MONTHS.map((m) => m.slice(0, 3))
-
-const CATEGORY_COLORS = [
-  "#2563eb", "#16a34a", "#f59e0b", "#db2777", "#7c3aed", "#0891b2", "#94a3b8",
-]
-const YEAR_COLORS = ["#2563eb", "#f59e0b", "#16a34a", "#b42857"] // 2023 → 2024 → 2025 → 2026
-const CANCELLED = new Set(["cancelled", "canceled", "void"])
-const PENDING_STATUSES = new Set(["pending", "order placed", "processing"])
-const NO_FILTERS = { year: "", quarter: "", month: "", category: "", product: "", from: "", to: "" }
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const NO_FILTERS = { year: '', quarter: '', month: '', category: '', product: '', from: '', to: '' };
+const CANCELLED_STATUSES = new Set(['cancelled', 'canceled', 'void']);
+const FULFILL_STATUSES = new Set(['order placed', 'pending', 'processing']);
+const COMPLETED_STATUSES = new Set(['delivered', 'completed', 'paid', 'confirmed']);
 
 const state = {
+  transactions: [],
+  detailsByTxId: new Map(),
   products: [],
-  lowStockProducts: [],
-  materials: [],
-  lowStockAlerts: [],
-  lowStockFilter: "all",
-  base: [],
+  finishedGoods: [],
+  rawMaterials: [],
+  customers: [],
+  reviews: [],
+  appliedMode: 'today', // 'today' (default) | 'filtered' (after Apply is clicked)
+  draftFilters: { ...NO_FILTERS },
   filters: { ...NO_FILTERS },
+  queueMode: 'action', // 'action' | 'recent'
+  alertMode: 'all',    // 'all' | 'stock' | 'reviews'
+  editingTxId: null,
+};
+
+let weekChart = null;
+let datePicker = null;
+const $ = (id) => document.getElementById(id);
+
+/* ---------------- Formatting & Helpers ---------------- */
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
-let picker
-const $ = (id) => document.getElementById(id)
+
+function fmtPesoWhole(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return '₱0';
+  return '₱' + Math.round(num).toLocaleString('en-PH');
+}
+
+function fmtNum(n) {
+  const num = Number(n);
+  return Number.isFinite(num) ? num.toLocaleString('en-PH') : '0';
+}
 
 function toManilaDateStr(iso) {
-  if (!iso) return ""
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(d)
-  const y = parts.find((p) => p.type === "year")?.value
-  const m = parts.find((p) => p.type === "month")?.value
-  const day = parts.find((p) => p.type === "day")?.value
-  return `${y}-${m}-${day}`
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const y = parts.find(p => p.type === 'year')?.value;
+  const m = parts.find(p => p.type === 'month')?.value;
+  const day = parts.find(p => p.type === 'day')?.value;
+  return `${y}-${m}-${day}`;
 }
 
-function statusPillClass(status) {
-  const s = String(status ?? "").toLowerCase()
-  if (CANCELLED.has(s)) return "cancelled"
-  if (PENDING_STATUSES.has(s)) return "pending"
-  return "completed"
+function formatShortDate(dateStr) {
+  if (!dateStr) return '—';
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-/* -------------------------------------------------------------------------
-   Normalisers — map Supabase rows to the shape Dashboard uses.
-   ------------------------------------------------------------------------- */
-function normalizeProduct(p, stockByProductId) {
-  const status = p.product_status ? String(p.product_status).toLowerCase() : null
-  const id = String(p.product_id)
-  return {
-    id,
-    name: p.product_name ?? "Unnamed product",
-    category: p.product_category ?? "Uncategorized",
-    price: Number(p.product_price ?? 0),
-    stock: stockByProductId.get(id) ?? 0,
-    reorderLevel: p.lowstock_thereshold ?? null,
-    active: status ? status === "active" : true,
+function getTrackingUrl(courier, tracking) {
+  const c = String(courier || '').toLowerCase();
+  const code = encodeURIComponent(tracking);
+  if (c.includes('j&t') || c.includes('jt')) return `https://www.jtexpress.ph/trajectoryQuery?waybillNo=${code}`;
+  if (c.includes('spx') || c.includes('shopee')) return `https://spx.ph/track?${code}`;
+  if (c.includes('lbc')) return `https://www.lbcexpress.com/track/?tracking_no=${code}`;
+  if (c.includes('flash')) return `https://www.flashexpress.ph/fle/tracking?se=${code}`;
+  return `https://www.google.com/search?q=${encodeURIComponent(`${courier} tracking ${tracking}`)}`;
+}
+
+function parseAddressMeta(rawAddr) {
+  const str = String(rawAddr || '').trim();
+  if (!str || !str.includes('|')) return { address: str, courier: '', tracking: '' };
+  const parts = str.split('|').map(p => p.trim()).filter(Boolean);
+  const addrParts = [];
+  let courier = '';
+  let tracking = '';
+  parts.forEach(p => {
+    const cm = p.match(/^courier\s*:\s*(.+)$/i);
+    if (cm) { courier = cm[1].replace(/\s*\([^)]*\)\s*$/i, '').trim(); return; }
+    const tm = p.match(/^tracking(?:\s*(?:no\.?|number|#))?\s*:\s*(.+)$/i);
+    if (tm) { tracking = tm[1].trim(); return; }
+    addrParts.push(p);
+  });
+  return { address: addrParts.join(', '), courier, tracking };
+}
+
+function statusBadge(label) {
+  const s = String(label || '').toLowerCase();
+  let cls = 'badge-neutral';
+  if (COMPLETED_STATUSES.has(s) || s === 'in stock') cls = 'badge-success';
+  else if (FULFILL_STATUSES.has(s) || s === 'low stock' || s === 'partial') cls = 'badge-warning';
+  else if (CANCELLED_STATUSES.has(s) || s === 'out of stock' || s === 'unpaid') cls = 'badge-danger';
+  else if (s === 'shipped') cls = 'badge-info';
+  else if (s === 'made to order') cls = 'badge-pink';
+  return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
+}
+
+function getDaysSince(isoOrDate) {
+  if (!isoOrDate) return 0;
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return 0;
+  return Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+}
+
+/* ---------------- Data Loading ---------------- */
+async function safeSelect(table, columns, orderBy) {
+  let q = supabase.from(table).select(columns);
+  if (orderBy) q = q.order(orderBy.column, { ascending: orderBy.ascending ?? false });
+  const res = await q;
+  if (res.error) {
+    console.warn(`Dashboard query warning (${table}):`, res.error.message);
+    return [];
   }
+  return res.data || [];
 }
 
-function normalizeMaterial(m) {
-  return {
-    id: String(m.id),
-    name: m.material_name ?? "Unnamed material",
-    unit: m.material_unit ?? "",
-    stock: Number(m.variation_quantity ?? 0),
-    reorderLevel: m["re-order_level"] ?? null,
-  }
-}
-
-function normalizeTransaction(t, customerMap, detailsByTxId) {
-  const rawItems = detailsByTxId.get(t.transaction_id) ?? []
-  const items = rawItems.map((i) => {
-    const quantity = Number(i.quantity ?? 0)
-    const price = Number(i.unit_price ?? 0)
-    return {
-      productId: String(i.product_id),
-      quantity,
-      amount: quantity * price,
-    }
-  })
-
-  const customer = customerMap.get(t.customer_id) ?? (t.customer_id != null ? `Customer #${t.customer_id}` : "Walk-in")
-  const code = typeof t.txn_code === "string" ? t.txn_code.trim() : ""
-  const statusLabel = t.order_status || "Order Placed"
-  return {
-    id: code || `#${t.transaction_id}`,
-    txNumericId: t.transaction_id,
-    date: toManilaDateStr(t.created_at),
-    customer,
-    customerKey: String(t.customer_id ?? customer),
-    statusLabel,
-    status: String(statusLabel).toLowerCase(),
-    items,
-    total: t.total_amount != null ? Number(t.total_amount) : items.reduce((s, i) => s + i.amount, 0),
-  }
-}
-
-/* ---------------------------- Data loading ------------------------------- */
-async function loadDashboardData() {
-  const [productsRes, finishedRes, materialsRes, txRes, detailsRes, customersRes] = await Promise.all([
-    supabase
-      .from("product_management")
-      .select("product_id, product_sku, product_name, product_category, product_price, lowstock_thereshold, product_status"),
-    supabase
-      .from("finished_goods")
-      .select("id, product_id, variation_name, variation_quantity"),
-    supabase
-      .from("raw_materials")
-      .select('id, material_SKU, material_name, material_category, material_unit, variation_quantity, "re-order_level", status'),
-    supabase
-      .from("transactions")
-      .select("transaction_id, txn_code, customer_id, total_amount, order_status, created_at")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("transaction_details")
-      .select("detail_id, transaction_id, product_id, variation_name, quantity, unit_price"),
-    supabase
-      .from("customer_management")
-      .select("customer_id, customer_name"),
-  ])
-
-  if (productsRes.error) throw productsRes.error
-  if (txRes.error) throw txRes.error
-
-  return {
-    products: productsRes.data ?? [],
-    finishedGoods: finishedRes.error ? [] : (finishedRes.data ?? []),
-    materials: materialsRes.error ? null : (materialsRes.data ?? []),
-    transactions: txRes.data ?? [],
-    details: detailsRes.error ? [] : (detailsRes.data ?? []),
-    customers: customersRes.error ? [] : (customersRes.data ?? []),
-  }
-}
-
-/* ------------------------------ Formatting ------------------------------- */
-const money = new Intl.NumberFormat(CONFIG.locale, {
-  style: "currency",
-  currency: CONFIG.currency,
-  maximumFractionDigits: 0,
-})
-const compactNum = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })
-const peso = (n) => money.format(n)
-const pesoCompact = (n) => `${money.format(0).replace(/[\d\s.,]/g, "")}${compactNum.format(n)}`
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
-
-/* ------------------------------ Filtering -------------------------------- */
-function applyFilters() {
-  const f = state.filters
-  const byId = new Map(state.products.map((p) => [p.id, p]))
-
-  return state.base.flatMap((t) => {
-    if (f.from && (t.date < f.from || t.date > f.to)) return []
-    if (f.year && t.date.slice(0, 4) !== f.year) return []
-    const month = Number(t.date.slice(5, 7))
-    if (f.month && month !== Number(f.month)) return []
-    if (f.quarter && Math.ceil(month / 3) !== Number(f.quarter)) return []
-
-    if (!f.category && !f.product) return [t]
-    // Category/product filters keep only the matching lines and re-total the order
-    const items = t.items.filter((i) => {
-      const p = byId.get(i.productId)
-      return (!f.category || p?.category === f.category) && (!f.product || i.productId === f.product)
-    })
-    if (!items.length) return []
-    return [{ ...t, items, total: items.reduce((s, i) => s + i.amount, 0) }]
-  })
-}
-
-/* ------------------------------ Analytics -------------------------------- */
-const monthKey = (date) => date.slice(0, 7) // "YYYY-MM"
-const isCounted = (t) => !CANCELLED.has(t.status)
-
-function summarize(filtered) {
-  const f = state.filters
-  const byId = new Map(state.products.map((p) => [p.id, p]))
-  const counted = filtered.filter(isCounted)
-
-  const baseYears = TARGET_YEARS
-  const years = f.year ? [f.year] : baseYears
-  const monthly = Object.fromEntries(years.map((y) => [y, Array(12).fill(0)]))
-  const quarterly = Object.fromEntries(years.map((y) => [y, Array(4).fill(0)]))
-  const categories = new Map()
-  const products = new Map()
-  const customers = new Map()
-  let revenue = 0
-
-  for (const t of counted) {
-    revenue += t.total
-    const y = t.date.slice(0, 4)
-    const m = Number(t.date.slice(5, 7)) - 1
-    if (monthly[y]) {
-      monthly[y][m] += t.total
-      quarterly[y][Math.floor(m / 3)] += t.total
-    }
-
-    const c = customers.get(t.customerKey) ?? { name: t.customer, orders: 0, total: 0 }
-    c.orders += 1
-    c.total += t.total
-    customers.set(t.customerKey, c)
-
-    for (const i of t.items) {
-      const p = byId.get(i.productId)
-      const cat = p?.category ?? "Uncategorized"
-      categories.set(cat, (categories.get(cat) ?? 0) + i.amount)
-      const row = products.get(i.productId) ?? { name: p?.name ?? "Unknown product", qty: 0, total: 0 }
-      row.qty += i.quantity
-      row.total += i.amount
-      products.set(i.productId, row)
-    }
-  }
-
-  // Trailing months for the little bars on each KPI card
-  const months = [...new Set(filtered.map((t) => monthKey(t.date)))].sort().slice(-CONFIG.trailingMonths)
-  const buckets = months.map((m) => {
-    const all = filtered.filter((t) => monthKey(t.date) === m)
-    const ok = all.filter(isCounted)
-    return {
-      revenue: ok.reduce((s, t) => s + t.total, 0),
-      orders: ok.length,
-      customers: new Set(ok.map((t) => t.customerKey)).size,
-      pending: all.filter((t) => PENDING_STATUSES.has(t.status)).length,
-      products: new Set(ok.flatMap((t) => t.items.map((i) => i.productId))).size,
-    }
-  })
-
-  const activeProducts = state.products.filter(
-    (p) => p.active && (!f.category || p.category === f.category) && (!f.product || p.id === f.product),
-  ).length
-
-  const top = (map) => [...map.values()].sort((a, b) => b.total - a.total).slice(0, CONFIG.topN)
-
-  return {
-    revenue,
-    orders: counted.length,
-    customerCount: customers.size,
-    pending: filtered.filter((t) => PENDING_STATUSES.has(t.status)).length,
-    activeProducts,
-    years,
-    latestBaseYear: baseYears[baseYears.length - 1],
-    monthly,
-    quarterly,
-    buckets,
-    categories: [...categories].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
-    topProducts: top(products),
-    topCustomers: top(customers),
-  }
-}
-
-function lowStock(items) {
-  return items
-    .filter((i) => i.stock <= (i.reorderLevel ?? CONFIG.lowStockThreshold))
-    .sort((a, b) => a.stock - b.stock)
-}
-
-/* ------------------------------ DOM helpers ------------------------------ */
-// Builds elements with textContent so database values are never parsed as HTML.
-function el(tag, className, text) {
-  const node = document.createElement(tag)
-  if (className) node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
-function emptyRow(list, message) {
-  list.replaceChildren(el("li", "empty", message))
-}
-
-const SVG_NS = "http://www.w3.org/2000/svg"
-function svg(tag, attrs = {}, text) {
-  const node = document.createElementNS(SVG_NS, tag)
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
-/* ------------------------------- Renderers ------------------------------- */
-function renderKpi(id, value, bars) {
-  const card = $(id)
-  card.querySelector("[data-value]").textContent = value
-  const max = Math.max(...bars, 1)
-  card.querySelector("[data-bars]").replaceChildren(
-    ...bars.map((v) => {
-      const bar = el("span")
-      bar.style.height = `${(v / max) * 100}%`
-      return bar
-    }),
-  )
-}
-
-// Rounds the top of the y axis to a tidy number with 4 even steps
-function niceScale(maxValue) {
-  if (maxValue <= 0) return { max: 4, step: 1 }
-  const raw = maxValue / 4
-  const mag = 10 ** Math.floor(Math.log10(raw))
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)
-  return { max: step * 4, step }
-}
-
-function drawChart(node, type, labels, series) {
-  const W = 640, H = 250, L = 54, R = 14, T = 12, B = 28
-  const pw = W - L - R
-  const ph = H - T - B
-  const peak = Math.max(0, ...series.flatMap((s) => s.values.filter((v) => v != null)))
-  const { max, step } = niceScale(peak)
-  const y = (v) => T + ph - (v / max) * ph
-  const kids = []
-
-  for (let v = 0; v <= max + 1e-9; v += step) {
-    kids.push(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "grid-line" }))
-    kids.push(svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end", class: "axis-label" }, pesoCompact(v)))
-  }
-
-  if (type === "line") {
-    const x = (i) => L + (labels.length > 1 ? (i * pw) / (labels.length - 1) : pw / 2)
-    labels.forEach((l, i) => kids.push(svg("text", { x: x(i), y: H - 8, "text-anchor": "middle", class: "axis-label" }, l)))
-    for (const s of series) {
-      let d = ""
-      s.values.forEach((v, i) => {
-        if (v == null) return
-        d += `${d && s.values[i - 1] != null ? "L" : "M"}${x(i)} ${y(v)} `
-      })
-      kids.push(svg("path", { d, fill: "none", stroke: s.color, "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }))
-      s.values.forEach((v, i) => {
-        if (v == null) return
-        const dot = svg("circle", { cx: x(i), cy: y(v), r: 3.5, fill: s.color })
-        dot.append(svg("title", {}, `${s.name} · ${labels[i]}: ${peso(v)}`))
-        kids.push(dot)
-      })
-    }
-  } else {
-    const gw = pw / labels.length
-    const bw = Math.min(30, (gw * 0.7) / series.length)
-    labels.forEach((l, i) => {
-      const cx = L + gw * i + gw / 2
-      kids.push(svg("text", { x: cx, y: H - 8, "text-anchor": "middle", class: "axis-label" }, l))
-      series.forEach((s, j) => {
-        const v = s.values[i] ?? 0
-        const bar = svg("rect", {
-          x: cx - (series.length * bw) / 2 + j * bw + 1,
-          y: y(v),
-          width: Math.max(bw - 2, 1),
-          height: Math.max(T + ph - y(v), 0),
-          rx: 3,
-          fill: s.color,
-        })
-        bar.append(svg("title", {}, `${s.name} · ${l}: ${peso(v)}`))
-        kids.push(bar)
-      })
-    })
-  }
-  node.replaceChildren(...kids)
-}
-
-function renderLegend(listId, series) {
-  $(listId).replaceChildren(
-    ...series.map((s) => {
-      const li = el("li")
-      const sw = el("span", "swatch")
-      sw.style.background = s.color
-      li.append(sw, el("span", "", s.name))
-      return li
-    }),
-  )
-}
-
-function renderCharts(s) {
-  const colorOf = (i) => YEAR_COLORS[YEAR_COLORS.length - s.years.length + i] ?? YEAR_COLORS[0]
-  const line = s.years.map((y, i) => ({
-    name: y,
-    color: colorOf(i),
-    // don't draw the still-to-come months of the latest year as zero sales
-    values: s.monthly[y].map((v, m, arr) => {
-      if (y !== s.latestBaseYear) return v
-      const last = arr.reduce((acc, val, idx) => (val > 0 ? idx : acc), -1)
-      return m <= last ? v : null
-    }),
-  }))
-  const bars = s.years.map((y, i) => ({ name: y, color: colorOf(i), values: s.quarterly[y] }))
-
-  drawChart($("trend-chart"), "line", MONTHS_SHORT, line)
-  drawChart($("quarter-chart"), "bar", ["Q1", "Q2", "Q3", "Q4"], bars)
-  renderLegend("trend-legend", line)
-  renderLegend("quarter-legend", bars)
-  for (const id of ["trend-chart", "quarter-chart"]) {
-    $(id).parentElement.querySelector(".chart-empty").hidden = s.revenue > 0
-  }
-}
-
-function renderDonut(categories) {
-  const chart = $("donut")
-  const legend = $("donut-legend")
-  const total = categories.reduce((sum, c) => sum + c.value, 0)
-  chart.replaceChildren()
-
-  if (!total) {
-    emptyRow(legend, "No sales recorded yet.")
-    return
-  }
-
-  // Fold anything past the 6th category into "Other"
-  const shown = categories.slice(0, 6)
-  const rest = categories.slice(6).reduce((sum, c) => sum + c.value, 0)
-  if (rest) shown.push({ name: "Other", value: rest })
-
-  const r = 45
-  const circumference = 2 * Math.PI * r
-  let offset = 0
-
-  chart.append(svg("circle", { cx: 60, cy: 60, r, fill: "none", stroke: "var(--line)", "stroke-width": 16 }))
-  shown.forEach((c, i) => {
-    const len = (c.value / total) * circumference
-    chart.append(
-      svg("circle", {
-        cx: 60, cy: 60, r,
-        fill: "none",
-        stroke: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
-        "stroke-width": 16,
-        "stroke-dasharray": `${len} ${circumference - len}`,
-        "stroke-dashoffset": -offset,
-        transform: "rotate(-90 60 60)",
-      }),
-    )
-    offset += len
-  })
-
-  chart.append(
-    svg("text", { x: 60, y: 60, "text-anchor": "middle", class: "donut-total" }, peso(total)),
-    svg("text", { x: 60, y: 71, "text-anchor": "middle", class: "donut-caption" }, "Total"),
-  )
-
-  legend.replaceChildren(
-    ...shown.map((c, i) => {
-      const li = el("li")
-      const swatch = el("span", "swatch")
-      swatch.style.background = CATEGORY_COLORS[i % CATEGORY_COLORS.length]
-      li.append(swatch, el("span", "", c.name), el("span", "pct", `${((c.value / total) * 100).toFixed(1)}%`))
-      return li
-    }),
-  )
-}
-
-function renderRanking(listId, rows, metaOf, emptyMsg) {
-  const list = $(listId)
-  if (!rows.length) return emptyRow(list, emptyMsg)
-  list.replaceChildren(
-    ...rows.map((r, i) => {
-      const li = el("li")
-      const info = el("div")
-      const name = el("div", "cust-name", r.name)
-      name.title = r.name
-      info.append(name, el("div", "cust-meta", metaOf(r)))
-      li.append(el("span", "rank", String(i + 1)), info, el("span", "cust-total", peso(r.total)))
-      return li
-    }),
-  )
-}
-
-function renderLowStockAlerts() {
-  const list = $("low-stock-list")
-  const count = $("low-stock-count")
-  const filter = state.lowStockFilter
-  const shown = state.lowStockAlerts.filter((item) => filter === "all" || item.type === filter)
-
-  if (count) count.textContent = shown.length ? plural(shown.length, "item") : "0 items"
-  if (!shown.length) {
-    const emptyMsg =
-      filter === "product"
-        ? "No low stock products."
-        : filter === "material"
-          ? "No low stock materials."
-          : "Nothing running low."
-    return emptyRow(list, emptyMsg)
-  }
-
-  list.replaceChildren(
-    ...shown.map((i) => {
-      const li = el("li")
-      const name = el("span", "stock-name", i.name)
-      name.title = i.name
-      const out = i.stock <= 0
-      li.append(
-        name,
-        el(
-          "span",
-          out ? "stock-badge out" : "stock-badge",
-          out ? "Out of stock" : `${i.stock}${i.unit ? " " + i.unit : ""} left`,
-        ),
-      )
-      return li
-    }),
-  )
-}
-
-function bindLowStockFilters() {
-  document.querySelectorAll("[data-stock-filter]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      state.lowStockFilter = chip.dataset.stockFilter || "all"
-      document.querySelectorAll("[data-stock-filter]").forEach((btn) => {
-        const active = btn === chip
-        btn.classList.toggle("is-active", active)
-        btn.setAttribute("aria-pressed", String(active))
-      })
-      renderLowStockAlerts()
-    })
-  })
-}
-
-function renderTransactions(filtered) {
-  const body = $("sales-body")
-  const byId = new Map(state.products.map((p) => [p.id, p]))
-  const recent = [...filtered]
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id, undefined, { numeric: true }))
-    .slice(0, CONFIG.recentRows)
-
-  $("sales-subtitle").textContent = filtered.length
-    ? `Latest ${recent.length} of ${filtered.length.toLocaleString()}`
-    : ""
-
-  if (!recent.length) {
-    const tr = el("tr")
-    const td = el("td", "empty", "No transactions for the selected filters.")
-    td.colSpan = 7
-    tr.append(td)
-    return body.replaceChildren(tr)
-  }
-
-  body.replaceChildren(
-    ...recent.map((t) => {
-      const tr = el("tr")
-      const names = t.items.length
-        ? t.items.map((i) => byId.get(i.productId)?.name ?? "Unknown product").join(", ")
-        : "—"
-      const status = el("td")
-      status.append(el("span", `pill ${statusPillClass(t.status)}`, t.statusLabel || t.status))
-      tr.append(
-        el("td", "", new Date(`${t.date}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })),
-        el("td", "", t.id),
-        el("td", "", t.customer),
-        el("td", "", names),
-        el("td", "num", t.items.reduce((sum, i) => sum + i.quantity, 0).toLocaleString()),
-        el("td", "num", peso(t.total)),
-        status,
-      )
-      return tr
-    }),
-  )
-}
-
-function render() {
-  const filtered = applyFilters()
-  const s = summarize(filtered)
-  const b = s.buckets
-
-  renderKpi("kpi-revenue", peso(s.revenue), b.map((x) => x.revenue))
-  renderKpi("kpi-orders", s.orders.toLocaleString(), b.map((x) => x.orders))
-  renderKpi("kpi-customers", s.customerCount.toLocaleString(), b.map((x) => x.customers))
-  renderKpi("kpi-pending", s.pending.toLocaleString(), b.map((x) => x.pending))
-  renderKpi("kpi-products", s.activeProducts.toLocaleString(), b.map((x) => x.products))
-
-  renderCharts(s)
-  renderDonut(s.categories)
-  renderRanking("product-list", s.topProducts, (p) => `${p.qty.toLocaleString()} sold`, "No sales for the selected filters.")
-  renderRanking("customer-list", s.topCustomers, (c) => plural(c.orders, "order"), "No customers for the selected filters.")
-  renderTransactions(filtered)
-}
-
-/* ------------------------------ Filter wiring ---------------------------- */
-function fillSelect(id, allLabel, options) {
-  $(id).replaceChildren(
-    new Option(allLabel, ""),
-    ...options.map((o) => (typeof o === "string" ? new Option(o, o) : new Option(o.label, o.value))),
-  )
-}
-
-function setupFilters() {
-  const years = [...TARGET_YEARS].reverse()
-  fillSelect("f-year", `All years (${CONFIG.startYear} – ${CONFIG.endYear})`, years)
-  fillSelect("f-month", "All months", MONTHS.map((m, i) => ({ label: m, value: String(i + 1) })))
-  fillSelect("f-category", "All categories", [...new Set(state.products.map((p) => p.category))].sort())
-  fillSelect(
-    "f-product",
-    "All products",
-    [...state.products].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, value: p.id })),
-  )
-
-  // Calendar limits cover the 2024 – 2026 reporting window
-  picker.set("minDate", `${CONFIG.startYear}-01-01`)
-  picker.set("maxDate", `${CONFIG.endYear}-12-31`)
-}
-
-function readSidebarFilters() {
-  Object.assign(state.filters, {
-    year: $("f-year").value,
-    quarter: $("f-quarter").value,
-    month: $("f-month").value,
-    category: $("f-category").value,
-    product: $("f-product").value,
-  })
-  // Year/quarter/month and the calendar range are alternatives, so picking one clears the other
-  const usesPeriod = state.filters.year || state.filters.quarter || state.filters.month
-  if (usesPeriod && state.filters.from) {
-    picker.clear(false)
-    Object.assign(state.filters, { from: "", to: "" })
-    $("date-clear").hidden = true
-  }
-  syncPickerViewToFilters()
-  render()
-}
-
-function syncPickerViewToFilters() {
-  if (!picker) return
-  const y = Number(state.filters.year) || CONFIG.endYear
-  const m = state.filters.month
-    ? Number(state.filters.month) - 1
-    : state.filters.quarter
-      ? (Number(state.filters.quarter) - 1) * 3
-      : new Date().getMonth()
-  picker.jumpToDate(new Date(y, m, 1))
-}
-
-function initPicker() {
-  picker = flatpickr("#date-range", {
-    mode: "range",
-    showMonths: 1,
-    dateFormat: "Y-m-d",
-    altInput: true,
-    altFormat: "M j, Y",
-    locale: { rangeSeparator: " – " },
-    onOpen() {
-      if (!state.filters.from) syncPickerViewToFilters()
-    },
-    onChange(dates) {
-      if (dates.length === 1) return // wait for the end date
-      const f = state.filters
-      if (dates.length === 2) {
-        f.from = picker.formatDate(dates[0], "Y-m-d")
-        f.to = picker.formatDate(dates[1], "Y-m-d")
-        Object.assign(f, { year: "", quarter: "", month: "" })
-        $("f-year").value = $("f-quarter").value = $("f-month").value = ""
-      } else {
-        f.from = f.to = ""
-      }
-      $("date-clear").hidden = !f.from
-      render()
-    },
-  })
-  $("date-clear").addEventListener("click", () => picker.clear())
-}
-
-function resetFilters() {
-  $("filters").reset()
-  picker.clear(false)
-  state.filters = { ...NO_FILTERS }
-  $("date-clear").hidden = true
-  render()
-}
-
-/* -------------------------------- Main ----------------------------------- */
-async function init() {
-  const status = $("status")
-  initPicker()
-  bindLowStockFilters()
-  $("filters").addEventListener("change", readSidebarFilters)
-  $("filters-reset").addEventListener("click", resetFilters)
+async function loadDashboard() {
+  const todayDisplay = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'Asia/Manila',
+  });
+  $('today-subtitle').textContent = `Live operational snapshot · ${todayDisplay}`;
 
   try {
-    const { products, finishedGoods, materials, transactions, details, customers } = await loadDashboardData()
+    const [products, finishedGoods, rawMaterials, transactions, details, customers, reviews] = await Promise.all([
+      safeSelect('product_management', 'product_id,product_sku,product_name,product_category,product_price,lowstock_thereshold,product_status,customizable', { column: 'product_id', ascending: true }),
+      safeSelect('finished_goods', 'id,product_id,variation_name,variation_quantity', { column: 'id', ascending: true }),
+      safeSelect('raw_materials', '*', { column: 'id', ascending: true }),
+      safeSelect('transactions', '*', { column: 'created_at', ascending: false }),
+      safeSelect('transaction_details', 'detail_id,transaction_id,product_id,variation_name,quantity,unit_price,subtotal', { column: 'detail_id', ascending: true }),
+      safeSelect('customer_management', 'customer_id,customer_code,customer_name,total_orders,total_spent', { column: 'customer_id', ascending: true }),
+      safeSelect('product_reviews', 'review_id,product_id,customer_name,rating,comment,created_at', { column: 'created_at', ascending: false }),
+    ]);
 
-    const stockByProductId = new Map()
-    for (const fg of finishedGoods) {
-      const pid = String(fg.product_id)
-      stockByProductId.set(pid, (stockByProductId.get(pid) ?? 0) + (Number(fg.variation_quantity) || 0))
-    }
+    const productById = new Map(products.map(p => [String(p.product_id), p]));
+    const customerById = new Map(customers.map(c => [String(c.customer_id), c]));
 
-    state.products = products.map((p) => normalizeProduct(p, stockByProductId))
-    const productById = new Map(state.products.map((p) => [p.id, p]))
+    const detailsByTxId = new Map();
+    details.forEach(d => {
+      const tid = String(d.transaction_id);
+      if (!detailsByTxId.has(tid)) detailsByTxId.set(tid, []);
+      const prod = productById.get(String(d.product_id));
+      const qty = Number(d.quantity) || 0;
+      const price = Number(d.unit_price) || 0;
+      const lineSub = Number(d.subtotal) > 0 ? Number(d.subtotal) : qty * price;
+      detailsByTxId.get(tid).push({
+        productId: String(d.product_id),
+        productName: prod?.product_name || `Product #${d.product_id}`,
+        variation: d.variation_name || 'Standard',
+        quantity: qty,
+        unitPrice: price,
+        subtotal: lineSub,
+      });
+    });
 
-    // Per-variation low stock list for active finished goods
-    state.lowStockProducts = finishedGoods
-      .map((fg) => {
-        const prod = productById.get(String(fg.product_id))
-        if (!prod || !prod.active) return null
-        const label = fg.variation_name ? `${prod.name} (${fg.variation_name})` : prod.name
-        return {
-          id: `${prod.id}-${fg.id}`,
-          name: label,
-          stock: Number(fg.variation_quantity) || 0,
-          reorderLevel: prod.reorderLevel,
-        }
-      })
-      .filter(Boolean)
+    state.products = products;
+    state.finishedGoods = finishedGoods;
+    state.rawMaterials = rawMaterials;
+    state.customers = customers;
+    state.reviews = reviews;
+    state.detailsByTxId = detailsByTxId;
 
-    const customerMap = new Map(customers.map((c) => [c.customer_id, c.customer_name]))
-    const detailsByTxId = new Map()
-    for (const d of details) {
-      if (!detailsByTxId.has(d.transaction_id)) detailsByTxId.set(d.transaction_id, [])
-      detailsByTxId.get(d.transaction_id).push(d)
-    }
+    state.transactions = transactions.map(tx => {
+      const tid = String(tx.transaction_id);
+      const items = detailsByTxId.get(tid) || [];
+      const parsed = parseAddressMeta(tx.delivery_address || tx.shipping_address || '');
+      const rawStatus = String(tx.order_status || 'Order Placed').trim();
+      const status = rawStatus.toLowerCase() === 'pending' ? 'Order Placed' : rawStatus;
+      const statusLower = status.toLowerCase();
+      const total = Number(tx.total_amount) || 0;
+      const subtotal = Number(tx.subtotal) || total;
+      const discount = Number(tx.discount_amount) || 0;
+      const paid = tx.payment_amount != null ? Number(tx.payment_amount) : (COMPLETED_STATUSES.has(statusLower) ? total : 0);
+      const paymentStatus = CANCELLED_STATUSES.has(statusLower)
+        ? 'Void'
+        : (total > 0 && paid >= total - 0.5)
+          ? 'Paid'
+          : paid > 0
+            ? 'Partial'
+            : 'Unpaid';
 
-    const all = transactions
-      .map((t) => normalizeTransaction(t, customerMap, detailsByTxId))
-      .filter((t) => t.date)
+      const cust = customerById.get(String(tx.customer_id));
+      const totalQty = items.reduce((s, i) => s + i.quantity, 0);
+      const firstItem = items[0]?.productName || '';
 
-    // Sales reporting window: 2024 – 2026
-    state.base = all.filter((t) => {
-      const year = Number(t.date.slice(0, 4))
-      return year >= CONFIG.startYear && year <= CONFIG.endYear
-    })
+      return {
+        id: tid,
+        numericId: tx.transaction_id,
+        txnCode: (tx.txn_code && tx.txn_code.trim()) || `#${tid}`,
+        createdAt: tx.created_at || '',
+        dateStr: toManilaDateStr(tx.created_at),
+        shippedAt: tx.shipped_at || tx.delivery_date || tx.created_at || '',
+        customerId: tx.customer_id,
+        customerName: (tx.customer_name && tx.customer_name.trim()) || cust?.customer_name || 'Walk-in Customer',
+        deliveryAddress: parsed.address || '—',
+        items,
+        totalQty,
+        itemsSummary: totalQty > 0
+          ? `${totalQty} ${totalQty === 1 ? 'item' : 'items'}${firstItem ? ` · ${firstItem}` : ''}`
+          : '—',
+        subtotal,
+        discount,
+        total,
+        paidAmount: paid,
+        paymentStatus,
+        paymentMethod: tx.payment_method || '—',
+        status,
+        statusLower,
+        courierName: (tx.courier_name && tx.courier_name.trim()) || parsed.courier || '—',
+        trackingNumber: (tx.tracking_number && tx.tracking_number.trim()) || parsed.tracking || '',
+      };
+    });
 
-    setupFilters()
-    const productStockSource = state.lowStockProducts.length
-      ? state.lowStockProducts
-      : state.products.filter((p) => p.active)
-    const productAlerts = lowStock(productStockSource).map((item) => ({
-      ...item,
-      type: "product",
-      unit: "",
-    }))
-    let materialAlerts = []
-    if (materials) {
-      state.materials = materials.map(normalizeMaterial)
-      materialAlerts = lowStock(state.materials).map((item) => ({
-        ...item,
-        type: "material",
-      }))
-    }
-    state.lowStockAlerts = [...productAlerts, ...materialAlerts].sort((a, b) => a.stock - b.stock)
-    renderLowStockAlerts()
-    render()
-    status.textContent = ""
-    status.classList.remove("error")
+    populateFilterDropdowns();
+    renderAll();
   } catch (err) {
-    console.error("Failed to load dashboard data from Supabase:", err)
-    status.textContent = "Couldn’t load dashboard data. Check your Supabase connection and try refreshing."
-    status.classList.add("error")
+    console.error('Dashboard load failed:', err);
   }
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", init)
-} else {
-  init()
+/* ---------------- Filtering Helpers ---------------- */
+function hasActiveFilters() {
+  return state.appliedMode === 'filtered';
 }
+
+function populateFilterDropdowns() {
+  const fYear = $('f-year');
+  const fMonth = $('f-month');
+  const fCat = $('f-category');
+  const fProd = $('f-product');
+  const df = state.draftFilters;
+
+  if (fYear && fYear.options.length === 0) {
+    fYear.innerHTML = '<option value="">All Years</option>' +
+      TARGET_YEARS.map(y => `<option value="${y}">${y}</option>`).join('');
+  }
+  if (fMonth && fMonth.options.length === 0) {
+    fMonth.innerHTML = '<option value="">All Months</option>' +
+      MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
+  }
+  if (fCat) {
+    const cats = [...new Set(state.products.map(p => p.product_category).filter(Boolean))].sort();
+    fCat.innerHTML = '<option value="">All Categories</option>' +
+      cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    fCat.value = cats.includes(df.category) ? df.category : '';
+  }
+  if (fProd) {
+    const prods = state.products
+      .filter(p => !df.category || p.product_category === df.category)
+      .sort((a, b) => String(a.product_name || '').localeCompare(String(b.product_name || '')));
+    fProd.innerHTML = '<option value="">All Products</option>' +
+      prods.map(p => `<option value="${escapeHtml(String(p.product_id))}">${escapeHtml(p.product_name)}</option>`).join('');
+    fProd.value = prods.some(p => String(p.product_id) === df.product) ? df.product : '';
+  }
+}
+
+function syncCalendarView() {
+  if (!datePicker || state.draftFilters.from || state.draftFilters.to) return;
+  const { year, quarter, month } = state.draftFilters;
+  if (!year && !quarter && !month) return;
+  const targetYear = year ? Number(year) : (datePicker.currentYear || new Date().getFullYear());
+  let targetMonth = datePicker.currentMonth ?? 0;
+  if (month) targetMonth = Number(month) - 1;
+  else if (quarter) targetMonth = (Number(quarter) - 1) * 3;
+  datePicker.jumpToDate(new Date(targetYear, targetMonth, 1), false);
+}
+
+function getFilteredTransactions() {
+  const f = state.filters;
+  const prodById = new Map(state.products.map(p => [String(p.product_id), p]));
+  const todayStr = toManilaDateStr(new Date().toISOString());
+
+  // Default state: reflect today's data until Apply is clicked
+  if (state.appliedMode === 'today') {
+    return state.transactions.filter(tx => tx.dateStr === todayStr);
+  }
+
+  return state.transactions.flatMap(tx => {
+    if (f.from && tx.dateStr && tx.dateStr < f.from) return [];
+    if (f.to && tx.dateStr && tx.dateStr > f.to) return [];
+    if (f.year && tx.dateStr.slice(0, 4) !== f.year) return [];
+    if (f.month && Number(tx.dateStr.slice(5, 7)) !== Number(f.month)) return [];
+    if (f.quarter) {
+      const m = Number(tx.dateStr.slice(5, 7));
+      if (Math.ceil(m / 3) !== Number(f.quarter)) return [];
+    }
+    if (!f.category && !f.product) return [tx];
+    const matchingItems = tx.items.filter(it => {
+      const p = prodById.get(it.productId);
+      const okCat = !f.category || p?.product_category === f.category;
+      const okProd = !f.product || it.productId === f.product;
+      return okCat && okProd;
+    });
+    if (!matchingItems.length) return [];
+    const totalQty = matchingItems.reduce((s, i) => s + i.quantity, 0);
+    const total = matchingItems.reduce((s, i) => s + i.subtotal, 0);
+    return [{
+      ...tx,
+      items: matchingItems,
+      totalQty,
+      total,
+      itemsSummary: `${totalQty} ${totalQty === 1 ? 'item' : 'items'} · ${matchingItems[0]?.productName || ''}`,
+    }];
+  });
+}
+
+/* ---------------- Computed Alerts Helper ---------------- */
+function computeStockAlerts() {
+  const stockByProduct = new Map();
+  state.finishedGoods.forEach(fg => {
+    const pid = String(fg.product_id);
+    stockByProduct.set(pid, (stockByProduct.get(pid) || 0) + (Number(fg.variation_quantity) || 0));
+  });
+
+  const productAlerts = [];
+  state.products.forEach(p => {
+    if (p.customizable) return; // Made-to-order never flagged as out of stock
+    const isActive = String(p.product_status || 'Active').toLowerCase() === 'active';
+    if (!isActive) return;
+    const stock = stockByProduct.get(String(p.product_id)) ?? 0;
+    const threshold = Number(p.lowstock_thereshold) || 0;
+    if (stock <= 0 || (threshold > 0 && stock <= threshold)) {
+      productAlerts.push({
+        kind: 'Product',
+        name: p.product_name || 'Unnamed Product',
+        stock,
+        threshold,
+        unit: 'pcs',
+        severity: stock <= 0 ? 'danger' : 'warning',
+        status: stock <= 0 ? 'Out of Stock' : 'Low Stock',
+      });
+    }
+  });
+
+  const materialAlerts = [];
+  state.rawMaterials.forEach(m => {
+    const stock = Number(m.variation_quantity) || 0;
+    const threshold = Number(m['re-order_level']) || 0;
+    if (stock <= 0 || (threshold > 0 && stock <= threshold)) {
+      const label = m.material_variation && m.material_variation !== 'No Color'
+        ? `${m.material_name} (${m.material_variation})`
+        : m.material_name;
+      materialAlerts.push({
+        kind: 'Raw Material',
+        name: label || 'Unnamed Material',
+        stock,
+        threshold,
+        unit: m.material_unit || 'units',
+        severity: stock <= 0 ? 'danger' : 'warning',
+        status: stock <= 0 ? 'Out of Stock' : 'Low Stock',
+      });
+    }
+  });
+
+  return {
+    productAlerts,
+    materialAlerts,
+    all: [...productAlerts, ...materialAlerts].sort((a, b) => a.stock - b.stock),
+    stockByProduct,
+  };
+}
+
+/* ---------------- Renderers ---------------- */
+function setKpi(id, value, sub) {
+  const card = $(id);
+  if (!card) return;
+  card.querySelector('[data-value]').textContent = value;
+  card.querySelector('[data-sub]').textContent = sub;
+}
+
+function renderKpis(stockAlerts, filteredTxs) {
+  const isTodayMode = state.appliedMode === 'today';
+  const f = state.filters;
+  const hasSpecificFilter = Boolean(f.year || f.quarter || f.month || f.category || f.product || f.from || f.to);
+
+  // 1. Orders to Fulfill (always live active fulfillment queue on Today default; filtered when Apply is clicked)
+  const fulfillSource = isTodayMode ? state.transactions : filteredTxs;
+  const toFulfill = fulfillSource.filter(t => FULFILL_STATUSES.has(t.statusLower));
+  const placedCount = toFulfill.filter(t => t.statusLower === 'order placed' || t.statusLower === 'pending').length;
+  const procCount = toFulfill.filter(t => t.statusLower === 'processing').length;
+  setKpi('kpi-fulfill', fmtNum(toFulfill.length), `${placedCount} Order Placed · ${procCount} Processing`);
+
+  // 2. Parcels Out with Courier
+  const shippedSource = isTodayMode ? state.transactions : filteredTxs;
+  const shipped = shippedSource.filter(t => t.statusLower === 'shipped');
+  const delayedCount = shipped.filter(t => getDaysSince(t.shippedAt) > DELAYED_SHIPMENT_DAYS).length;
+  setKpi(
+    'kpi-shipped',
+    fmtNum(shipped.length),
+    delayedCount > 0 ? `${delayedCount} delayed (> ${DELAYED_SHIPMENT_DAYS} days)` : 'All parcels on schedule'
+  );
+
+  // 3. Today's Sales Revenue (default) vs. Applied Filter Sales Revenue
+  const salesCard = $('kpi-today-sales');
+  const activeOrders = filteredTxs.filter(t => !CANCELLED_STATUSES.has(t.statusLower));
+  const totalRev = activeOrders.reduce((s, t) => s + t.total, 0);
+  if (isTodayMode) {
+    if (salesCard) salesCard.querySelector('.kpi-label').textContent = "Today's Sales Revenue";
+    setKpi('kpi-today-sales', fmtPesoWhole(totalRev), `${activeOrders.length} active ${activeOrders.length === 1 ? 'order' : 'orders'} today`);
+  } else {
+    if (salesCard) salesCard.querySelector('.kpi-label').textContent = hasSpecificFilter ? 'Sales Revenue (Filtered)' : 'Total Sales Revenue';
+    setKpi('kpi-today-sales', fmtPesoWhole(totalRev), `${activeOrders.length} active ${activeOrders.length === 1 ? 'order' : 'orders'}${hasSpecificFilter ? ' in filter' : ' (All Time)'}`);
+  }
+
+  // 4. Low / Out-of-Stock Alerts
+  setKpi(
+    'kpi-low-stock',
+    fmtNum(stockAlerts.all.length),
+    `${stockAlerts.productAlerts.length} Products · ${stockAlerts.materialAlerts.length} Materials`
+  );
+
+  // 5. Customers & Store Rating
+  const revCount = state.reviews.length;
+  const avgRating = revCount > 0
+    ? (state.reviews.reduce((s, r) => s + (Number(r.rating) || 0), 0) / revCount).toFixed(1)
+    : '—';
+  setKpi(
+    'kpi-customers-rating',
+    `${fmtNum(state.customers.length)} · ★ ${avgRating}`,
+    `${fmtNum(revCount)} verified customer ${revCount === 1 ? 'review' : 'reviews'}`
+  );
+}
+
+function renderOrdersQueue() {
+  const tbody = $('orders-queue-body');
+  const countEl = $('orders-queue-count');
+  const todayStr = toManilaDateStr(new Date().toISOString());
+
+  let list = state.transactions.filter(t => t.dateStr === todayStr);
+  let periodTag = 'today';
+
+  if (!list.length && state.transactions.length > 0) {
+    // Fall back to the most recent day that has transactions (yesterday, day before, or latest active date)
+    const latestDateStr = state.transactions.reduce((max, t) => (t.dateStr && t.dateStr > max ? t.dateStr : max), '');
+    if (latestDateStr) {
+      list = state.transactions.filter(t => t.dateStr === latestDateStr);
+      const yesterdayStr = toManilaDateStr(new Date(Date.now() - 86400000).toISOString());
+      periodTag = latestDateStr === yesterdayStr ? 'yesterday' : `latest (${formatShortDate(latestDateStr)})`;
+    }
+  }
+
+  countEl.textContent = `${list.length} ${list.length === 1 ? 'order' : 'orders'} · ${periodTag}`;
+
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">No transactions recorded yet.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list.map(tx => {
+    const isCancelled = CANCELLED_STATUSES.has(tx.statusLower);
+    return `
+      <tr class="${isCancelled ? 'is-cancelled' : ''}" data-open-tx="${escapeHtml(tx.id)}">
+        <td>
+          <div class="cell-stack">
+            <strong class="mono">${escapeHtml(tx.txnCode)}</strong>
+            <span class="cell-sub">${escapeHtml(formatShortDate(tx.dateStr))}</span>
+          </div>
+        </td>
+        <td>${escapeHtml(tx.customerName)}</td>
+        <td><span class="cell-sub" style="color:var(--text);">${escapeHtml(tx.itemsSummary)}</span></td>
+        <td class="num"><strong>${fmtPesoWhole(tx.total)}</strong></td>
+        <td class="center">${statusBadge(tx.paymentStatus)}</td>
+        <td class="center">${statusBadge(tx.status)}</td>
+        <td>
+          <div class="cell-stack">
+            <strong>${escapeHtml(tx.courierName)}</strong>
+            ${tx.trackingNumber ? `<span class="cell-sub mono">${escapeHtml(tx.trackingNumber)}</span>` : ''}
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+function renderActiveShipments(filteredTxs) {
+  const listEl = $('transit-list');
+  const countEl = $('transit-count');
+
+  const shipped = filteredTxs
+    .filter(t => t.statusLower === 'shipped')
+    .sort((a, b) => getDaysSince(b.shippedAt) - getDaysSince(a.shippedAt));
+
+  countEl.textContent = `${shipped.length} ${shipped.length === 1 ? 'parcel' : 'parcels'}`;
+
+  if (!shipped.length) {
+    listEl.innerHTML = '<li class="empty-cell">No parcels currently in transit.</li>';
+    return;
+  }
+
+  listEl.innerHTML = shipped.map(tx => {
+    const days = getDaysSince(tx.shippedAt);
+    const isDelayed = days > DELAYED_SHIPMENT_DAYS;
+    const daysBadge = isDelayed
+      ? `<span class="badge badge-warning">⚠ ${days}d in transit</span>`
+      : `<span class="badge badge-info">Shipped ${days}d ago</span>`;
+    return `
+      <li class="transit-item${isDelayed ? ' is-delayed' : ''}" data-open-tx="${escapeHtml(tx.id)}">
+        <div class="transit-top">
+          <span class="transit-code mono">${escapeHtml(tx.txnCode)} · ${escapeHtml(tx.courierName)}</span>
+          ${daysBadge}
+        </div>
+        <div class="transit-meta">${escapeHtml(tx.customerName)} · ${fmtPesoWhole(tx.total)}</div>
+        ${tx.trackingNumber ? `
+          <div class="transit-track-row">
+            <span class="mono" style="color:var(--muted);">${escapeHtml(tx.trackingNumber)}</span>
+            <button type="button" class="copy-btn" data-copy-track="${escapeHtml(tx.trackingNumber)}">Copy</button>
+            <a class="link-more" href="${escapeHtml(getTrackingUrl(tx.courierName, tx.trackingNumber))}" target="_blank" rel="noopener noreferrer" data-stop-prop>Track ↗</a>
+          </div>
+        ` : ''}
+      </li>`;
+  }).join('');
+}
+
+function renderLast7DaysChart(filteredTxs) {
+  if (weekChart) { weekChart.destroy(); weekChart = null; }
+  const canvas = $('week-trend-chart');
+  const emptyEl = $('week-trend-empty');
+  const titleEl = $('week-trend-title');
+  const subEl = $('week-trend-sub');
+  if (!canvas || typeof window.Chart === 'undefined') return;
+
+  let labels = [];
+  let datasets = [];
+  let showLegend = false;
+
+  if (state.appliedMode === 'today') {
+    // Default: This Week (Last 7 Days) Sales line chart
+    if (titleEl) titleEl.textContent = 'Sales (This Week)';
+    if (subEl) subEl.textContent = 'Daily sales revenue over the last 7 days';
+    const days = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * 86400000);
+      days.push(toManilaDateStr(d.toISOString()));
+    }
+    const revByDay = new Map(days.map(d => [d, 0]));
+    state.transactions.forEach(t => {
+      if (CANCELLED_STATUSES.has(t.statusLower)) return;
+      if (!revByDay.has(t.dateStr)) return;
+      revByDay.set(t.dateStr, revByDay.get(t.dateStr) + t.total);
+    });
+    labels = days.map(formatShortDate);
+    datasets = [{
+      label: 'Sales (₱)',
+      data: days.map(d => Math.round(revByDay.get(d))),
+      borderColor: '#b42857',
+      backgroundColor: 'rgba(180, 40, 87, 0.12)',
+      borderWidth: 2.5,
+      fill: true,
+      tension: 0.32,
+      pointRadius: 4,
+      pointBackgroundColor: '#b42857',
+    }];
+  } else if (!state.filters.year && !state.filters.month && !state.filters.from) {
+    // All Years applied: 2023–2026 per month (Jan – Dec) multi-year line comparison
+    if (titleEl) titleEl.textContent = 'Sales (2023 – 2026)';
+    if (subEl) subEl.textContent = 'Monthly sales revenue per year (Jan – Dec)';
+    const monthsShort = MONTHS.map(m => m.slice(0, 3));
+    const yearsAsc = ['2023', '2024', '2025', '2026'];
+    const yearColors = {
+      '2023': '#2563eb',
+      '2024': '#f59e0b',
+      '2025': '#2f8f6b',
+      '2026': '#b42857',
+    };
+    const byYear = new Map(yearsAsc.map(y => [y, new Array(12).fill(0)]));
+    filteredTxs.forEach(t => {
+      if (CANCELLED_STATUSES.has(t.statusLower) || !t.dateStr) return;
+      const yr = t.dateStr.slice(0, 4);
+      const mIdx = Number(t.dateStr.slice(5, 7)) - 1;
+      if (!byYear.has(yr) || mIdx < 0 || mIdx > 11) return;
+      byYear.get(yr)[mIdx] += t.total;
+    });
+    labels = monthsShort;
+    showLegend = true;
+    datasets = yearsAsc.map(yr => ({
+      label: yr,
+      data: byYear.get(yr).map(Math.round),
+      borderColor: yearColors[yr],
+      backgroundColor: yearColors[yr],
+      borderWidth: 2.3,
+      fill: false,
+      tension: 0.3,
+      pointRadius: 3.5,
+      pointBackgroundColor: yearColors[yr],
+    }));
+  } else if (state.filters.year && !state.filters.month && !state.filters.from) {
+    // Specific Year applied: Jan – Dec monthly line
+    if (titleEl) titleEl.textContent = `Sales (${state.filters.year})`;
+    if (subEl) subEl.textContent = `Monthly sales revenue in ${state.filters.year}`;
+    const monthsShort = MONTHS.map(m => m.slice(0, 3));
+    const revArr = new Array(12).fill(0);
+    filteredTxs.forEach(t => {
+      if (CANCELLED_STATUSES.has(t.statusLower) || !t.dateStr) return;
+      const mIdx = Number(t.dateStr.slice(5, 7)) - 1;
+      if (mIdx < 0 || mIdx > 11) return;
+      revArr[mIdx] += t.total;
+    });
+    labels = monthsShort;
+    datasets = [{
+      label: `Sales ${state.filters.year} (₱)`,
+      data: revArr.map(Math.round),
+      borderColor: '#b42857',
+      backgroundColor: 'rgba(180, 40, 87, 0.12)',
+      borderWidth: 2.5,
+      fill: true,
+      tension: 0.32,
+      pointRadius: 4,
+      pointBackgroundColor: '#b42857',
+    }];
+  } else {
+    // Month or custom Date Range applied: weekly Sales line
+    if (titleEl) titleEl.textContent = 'Sales (Weekly)';
+    if (subEl) subEl.textContent = 'Weekly sales revenue for the applied filter';
+    const byWeek = new Map();
+    filteredTxs.forEach(t => {
+      if (CANCELLED_STATUSES.has(t.statusLower) || !t.dateStr) return;
+      const d = new Date(`${t.dateStr}T00:00:00`);
+      if (Number.isNaN(d.getTime())) return;
+      const wkStart = new Date(d);
+      wkStart.setDate(d.getDate() - d.getDay());
+      const key = wkStart.toISOString().slice(0, 10);
+      byWeek.set(key, (byWeek.get(key) || 0) + t.total);
+    });
+    const keys = [...byWeek.keys()].sort();
+    labels = keys.map(k => `Wk ${formatShortDate(k)}`);
+    datasets = [{
+      label: 'Sales (₱)',
+      data: keys.map(k => Math.round(byWeek.get(k))),
+      borderColor: '#b42857',
+      backgroundColor: 'rgba(180, 40, 87, 0.12)',
+      borderWidth: 2.5,
+      fill: true,
+      tension: 0.32,
+      pointRadius: 4,
+      pointBackgroundColor: '#b42857',
+    }];
+  }
+
+  const hasData = datasets.some(ds => ds.data.some(v => v > 0));
+  emptyEl.hidden = hasData;
+  canvas.hidden = !hasData;
+  if (!hasData) return;
+
+  weekChart = new window.Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: showLegend, position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
+        tooltip: {
+          callbacks: {
+            label: ctx => `${ctx.dataset.label}: ${fmtPesoWhole(ctx.parsed.y)}`,
+          },
+        },
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          grid: { color: '#f4e6ec' },
+          ticks: { callback: v => '₱' + Math.round(Number(v)).toLocaleString('en-PH'), font: { size: 11 } },
+        },
+        x: { grid: { display: false }, ticks: { font: { size: 11 } } },
+      },
+    },
+  });
+}
+
+function renderTopProducts(stockByProduct, filteredTxs) {
+  const listEl = $('top-products-list');
+  const perf = new Map();
+
+  filteredTxs.forEach(tx => {
+    if (CANCELLED_STATUSES.has(tx.statusLower)) return;
+    tx.items.forEach(it => {
+      const cur = perf.get(it.productId) || { units: 0, revenue: 0, varCounts: new Map() };
+      cur.units += it.quantity;
+      cur.revenue += it.subtotal;
+      cur.varCounts.set(it.variation, (cur.varCounts.get(it.variation) || 0) + it.quantity);
+      perf.set(it.productId, cur);
+    });
+  });
+
+  const top5 = state.products
+    .map(p => {
+      const pid = String(p.product_id);
+      const st = perf.get(pid) || { units: 0, revenue: 0, varCounts: new Map() };
+      const topVar = [...st.varCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      const stock = stockByProduct.get(pid) ?? 0;
+      const threshold = Number(p.lowstock_thereshold) || 0;
+      let badge = '';
+      if (p.customizable) badge = statusBadge('Made to Order');
+      else if (stock <= 0) badge = statusBadge('Out of Stock');
+      else if (threshold > 0 && stock <= threshold) badge = statusBadge('Low Stock');
+      return {
+        name: p.product_name || 'Unnamed Product',
+        topVar,
+        units: st.units,
+        revenue: st.revenue,
+        badge,
+      };
+    })
+    .filter(p => p.units > 0)
+    .sort((a, b) => b.revenue - a.revenue || b.units - a.units)
+    .slice(0, 5);
+
+  if (!top5.length) {
+    listEl.innerHTML = '<li class="empty-cell">No product sales recorded yet.</li>';
+    return;
+  }
+
+  listEl.innerHTML = top5.map((p, i) => `
+    <li class="ranking-item">
+      <div class="ranking-left">
+        <span class="ranking-num">${i + 1}</span>
+        <div style="min-width:0;">
+          <div class="ranking-name">${escapeHtml(p.name)}</div>
+          <div class="ranking-sub">${fmtNum(p.units)} sold${p.topVar && p.topVar !== 'Standard' ? ` · Top: ${escapeHtml(p.topVar)}` : ''}</div>
+        </div>
+      </div>
+      <div class="ranking-right">
+        <div class="ranking-val">${fmtPesoWhole(p.revenue)}</div>
+        ${p.badge ? `<div style="margin-top:0.15rem;">${p.badge}</div>` : ''}
+      </div>
+    </li>
+  `).join('');
+}
+
+function renderTopCustomers(filteredTxs) {
+  const listEl = $('top-customers-list');
+  const spendByCust = new Map();
+
+  filteredTxs.forEach(tx => {
+    if (CANCELLED_STATUSES.has(tx.statusLower)) return;
+    const cid = String(tx.customerId ?? tx.customerName);
+    const cur = spendByCust.get(cid) || { name: tx.customerName, orders: 0, spent: 0 };
+    cur.orders += 1;
+    cur.spent += tx.total;
+    spendByCust.set(cid, cur);
+  });
+
+  const top5 = [...spendByCust.values()]
+    .sort((a, b) => b.spent - a.spent || b.orders - a.orders)
+    .slice(0, 5);
+
+  if (!top5.length) {
+    listEl.innerHTML = '<li class="empty-cell">No customer orders recorded yet.</li>';
+    return;
+  }
+
+  listEl.innerHTML = top5.map((c, i) => `
+    <li class="ranking-item">
+      <div class="ranking-left">
+        <span class="ranking-num">${i + 1}</span>
+        <div style="min-width:0;">
+          <div class="ranking-name">${escapeHtml(c.name)}</div>
+          <div class="ranking-sub">${fmtNum(c.orders)} ${c.orders === 1 ? 'order' : 'orders'}</div>
+        </div>
+      </div>
+      <div class="ranking-right">
+        <div class="ranking-val">${fmtPesoWhole(c.spent)}</div>
+      </div>
+    </li>
+  `).join('');
+}
+
+function renderAlertsFeed(stockAlerts) {
+  const listEl = $('alerts-feed-list');
+  const countEl = $('alerts-feed-count');
+
+  let source = stockAlerts.all;
+  if (state.alertMode === 'product') source = stockAlerts.productAlerts;
+  else if (state.alertMode === 'material') source = stockAlerts.materialAlerts;
+
+  if (countEl) {
+    countEl.textContent = `${source.length} ${source.length === 1 ? 'item' : 'items'}`;
+  }
+
+  if (!source.length) {
+    listEl.innerHTML = '<li class="empty-cell">All clear! No low-stock items in this category.</li>';
+    return;
+  }
+
+  listEl.innerHTML = source.map(a => `
+    <li class="alert-item ${a.severity === 'danger' ? 'is-danger' : 'is-warning'}">
+      <div class="alert-top">
+        <span class="alert-title">${escapeHtml(a.name)}</span>
+        ${statusBadge(a.status)}
+      </div>
+      <span class="alert-detail">${escapeHtml(a.kind)} · ${a.stock} ${escapeHtml(a.unit)} left (reorder ≤ ${a.threshold})</span>
+    </li>
+  `).join('');
+}
+
+function renderAll() {
+  const filteredTxs = getFilteredTransactions();
+  const stockAlerts = computeStockAlerts();
+  const resetBtn = $('filters-reset');
+  if (resetBtn) resetBtn.disabled = !hasActiveFilters();
+
+  renderKpis(stockAlerts, filteredTxs);
+  renderOrdersQueue();
+  renderActiveShipments(state.appliedMode === 'today' ? state.transactions : filteredTxs);
+  renderLast7DaysChart(filteredTxs);
+  renderTopProducts(stockAlerts.stockByProduct, filteredTxs);
+  renderTopCustomers(filteredTxs);
+  renderAlertsFeed(stockAlerts);
+}
+
+/* ---------------- Quick Order Action Modal ---------------- */
+function openOrderModal(txId) {
+  const tx = state.transactions.find(t => t.id === String(txId));
+  if (!tx) return;
+  state.editingTxId = tx.id;
+
+  $('modal-title').textContent = `Order ${tx.txnCode}`;
+  $('modal-sub').textContent = `${tx.customerName} · ${formatShortDate(tx.dateStr)} · ${tx.paymentMethod}`;
+
+  $('modal-summary').innerHTML = `
+    <div><span>Total Amount</span><strong>${fmtPesoWhole(tx.total)}</strong> (${escapeHtml(tx.paymentStatus)})</div>
+    <div><span>Delivery Address</span>${escapeHtml(tx.deliveryAddress)}</div>
+  `;
+
+  $('modal-items-list').innerHTML = tx.items.length
+    ? tx.items.map(i => `
+        <li>
+          <span><strong>${escapeHtml(i.productName)}</strong>${i.variation && i.variation !== 'Standard' ? ` (${escapeHtml(i.variation)})` : ''} × ${i.quantity}</span>
+          <strong>${fmtPesoWhole(i.subtotal)}</strong>
+        </li>
+      `).join('')
+    : '<li class="empty-cell">No itemized products recorded.</li>';
+
+  $('m-status').value = ['Order Placed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'].includes(tx.status)
+    ? tx.status
+    : 'Order Placed';
+  const courierSel = $('m-courier');
+  const courierOpts = Array.from(courierSel.options).map(o => o.value);
+  courierSel.value = courierOpts.includes(tx.courierName) ? tx.courierName : 'J&T Express';
+  $('m-tracking').value = tx.trackingNumber || '';
+
+  $('modal-error').hidden = true;
+  $('order-modal').hidden = false;
+}
+
+function closeOrderModal() {
+  $('order-modal').hidden = true;
+  state.editingTxId = null;
+}
+
+async function saveOrderModal(event) {
+  event.preventDefault();
+  if (!state.editingTxId) return;
+  const tx = state.transactions.find(t => t.id === state.editingTxId);
+  if (!tx) return;
+
+  const nextStatus = $('m-status').value;
+  const nextCourier = $('m-courier').value;
+  const nextTracking = $('m-tracking').value.trim();
+
+  const saveBtn = $('modal-save');
+  const errEl = $('modal-error');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Saving…';
+  errEl.hidden = true;
+
+  try {
+    const patch = {
+      order_status: nextStatus,
+      courier_name: nextCourier,
+      tracking_number: nextTracking,
+    };
+    const { error } = await supabase
+      .from('transactions')
+      .update(patch)
+      .eq('transaction_id', tx.numericId);
+    if (error) throw error;
+
+    closeOrderModal();
+    await loadDashboard();
+  } catch (err) {
+    errEl.textContent = err.message || 'Could not update order. Please try again.';
+    errEl.hidden = false;
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save Changes';
+  }
+}
+
+/* ---------------- Event Wiring & Date Picker ---------------- */
+if (typeof window.flatpickr === 'function' && $('date-range')) {
+  datePicker = window.flatpickr($('date-range'), {
+    mode: 'range',
+    showMonths: 1,
+    dateFormat: 'Y-m-d',
+    altInput: true,
+    altFormat: 'M j, Y',
+    locale: { rangeSeparator: ' – ' },
+    onOpen() { syncCalendarView(); },
+    onChange(dates) {
+      if (dates.length === 1) return;
+      if (dates.length === 2) {
+        state.draftFilters.from = datePicker.formatDate(dates[0], 'Y-m-d');
+        state.draftFilters.to = datePicker.formatDate(dates[1], 'Y-m-d');
+        state.draftFilters.year = '';
+        state.draftFilters.quarter = '';
+        state.draftFilters.month = '';
+        $('f-year').value = '';
+        $('f-quarter').value = '';
+        $('f-month').value = '';
+      } else {
+        state.draftFilters.from = '';
+        state.draftFilters.to = '';
+      }
+    },
+  });
+}
+
+function onDraftPeriodChange() {
+  state.draftFilters.year = $('f-year').value;
+  state.draftFilters.quarter = $('f-quarter').value;
+  state.draftFilters.month = $('f-month').value;
+  if ((state.draftFilters.year || state.draftFilters.quarter || state.draftFilters.month) && (state.draftFilters.from || state.draftFilters.to)) {
+    if (datePicker) datePicker.clear(false);
+    state.draftFilters.from = '';
+    state.draftFilters.to = '';
+  }
+  syncCalendarView();
+}
+
+$('f-year')?.addEventListener('change', onDraftPeriodChange);
+$('f-quarter')?.addEventListener('change', onDraftPeriodChange);
+$('f-month')?.addEventListener('change', onDraftPeriodChange);
+$('f-category')?.addEventListener('change', () => {
+  state.draftFilters.category = $('f-category').value;
+  populateFilterDropdowns();
+  state.draftFilters.product = $('f-product').value;
+});
+$('f-product')?.addEventListener('change', () => {
+  state.draftFilters.product = $('f-product').value;
+});
+
+$('filters')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  state.filters = { ...state.draftFilters };
+  state.appliedMode = 'filtered';
+  renderAll();
+});
+
+$('filters-reset')?.addEventListener('click', () => {
+  state.draftFilters = { ...NO_FILTERS };
+  state.filters = { ...NO_FILTERS };
+  state.appliedMode = 'today';
+  $('f-year').value = '';
+  $('f-quarter').value = '';
+  $('f-month').value = '';
+  $('f-category').value = '';
+  populateFilterDropdowns();
+  $('f-product').value = '';
+  if (datePicker) datePicker.clear(false);
+  renderAll();
+});
+
+$('alert-feed-chips').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-alert-mode]');
+  if (!btn) return;
+  state.alertMode = btn.dataset.alertMode;
+  $('alert-feed-chips').querySelectorAll('.chip').forEach(c => {
+    const active = c.dataset.alertMode === state.alertMode;
+    c.classList.toggle('is-active', active);
+    c.setAttribute('aria-pressed', String(active));
+  });
+  renderAlertsFeed(computeStockAlerts());
+});
+
+$('orders-queue-body').addEventListener('click', (e) => {
+  const row = e.target.closest('tr[data-open-tx]');
+  if (row) openOrderModal(row.dataset.openTx);
+});
+
+$('transit-list').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-stop-prop]')) return;
+  const copyBtn = e.target.closest('button[data-copy-track]');
+  if (copyBtn) {
+    e.stopPropagation();
+    const code = copyBtn.dataset.copyTrack;
+    try { await navigator.clipboard.writeText(code); } catch { /* ignore */ }
+    copyBtn.classList.add('is-copied');
+    copyBtn.textContent = 'Copied ✓';
+    setTimeout(() => {
+      copyBtn.classList.remove('is-copied');
+      copyBtn.textContent = 'Copy';
+    }, 1400);
+    return;
+  }
+  const item = e.target.closest('li[data-open-tx]');
+  if (item) openOrderModal(item.dataset.openTx);
+});
+
+$('modal-close').addEventListener('click', closeOrderModal);
+$('modal-cancel').addEventListener('click', closeOrderModal);
+$('order-modal').addEventListener('click', (e) => {
+  if (e.target === $('order-modal')) closeOrderModal();
+});
+$('modal-form').addEventListener('submit', saveOrderModal);
+
+loadDashboard();

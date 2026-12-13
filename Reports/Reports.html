@@ -52,9 +52,10 @@
       </div>
     </header>
 
-    <!-- 6 Section Navigation Tabs -->
+    <!-- Section Navigation Tabs -->
     <nav class="report-tabs no-print" role="tablist" aria-label="Report sections">
-      <button type="button" class="report-tab is-active" role="tab" data-tab="products" aria-selected="true">Products</button>
+      <button type="button" class="report-tab is-active" role="tab" data-tab="overall" aria-selected="true">Overall</button>
+      <button type="button" class="report-tab" role="tab" data-tab="products" aria-selected="false">Products</button>
       <button type="button" class="report-tab" role="tab" data-tab="customers" aria-selected="false">Customers</button>
       <button type="button" class="report-tab" role="tab" data-tab="transactions" aria-selected="false">Transactions</button>
       <button type="button" class="report-tab" role="tab" data-tab="inventory" aria-selected="false">Inventory</button>
@@ -103,7 +104,7 @@
               </div>
 
               <div class="filter-field" id="wrap-category">
-                <label for="filter-category">Category</label>
+                <label for="filter-category" id="label-category">Category</label>
                 <select id="filter-category" class="control">
                   <option value="All">All Categories</option>
                 </select>
@@ -117,14 +118,14 @@
               </div>
 
               <div class="filter-field" id="wrap-status">
-                <label for="filter-status-select">Status</label>
+                <label for="filter-status-select" id="label-status">Status</label>
                 <select id="filter-status-select" class="control">
                   <option value="All">All Statuses</option>
                 </select>
               </div>
 
               <div class="filter-field" id="wrap-supplier" hidden>
-                <label for="filter-supplier">Supplier</label>
+                <label for="filter-supplier" id="label-supplier">Supplier</label>
                 <select id="filter-supplier" class="control">
                   <option value="All">All Suppliers</option>
                 </select>
@@ -137,9 +138,57 @@
                 </select>
               </div>
 
+              <div class="filter-field" id="wrap-sort" hidden>
+                <label for="filter-sort">Sort By</label>
+                <select id="filter-sort" class="control">
+                  <option value="revenue">Highest Revenue</option>
+                  <option value="units">Most Units Sold</option>
+                  <option value="rating">Highest Rated</option>
+                  <option value="wishlisted">Most Wishlisted</option>
+                  <option value="lowestStock">Lowest Stock</option>
+                </select>
+              </div>
+
               <button type="button" id="btn-reset-filters" class="btn btn-reset" disabled>Reset Filters</button>
             </form>
           </div>
+        </section>
+
+        <!-- Needs Attention Card (shown below Filters on Overall tab) -->
+        <section class="card card--rail" id="overall-alerts-card" aria-labelledby="overall-alerts-title" hidden>
+          <div class="card-head card-head--band">
+            <h2 id="overall-alerts-title">Needs Attention</h2>
+            <span class="table-count" id="overall-alerts-count">0 items</span>
+          </div>
+          <ul id="overall-alerts-list" class="overall-alerts-list"></ul>
+        </section>
+
+        <!-- Customer Engagement Summary (shown below Filters on Customers tab) -->
+        <section class="card card--rail" id="customers-engagement-card" aria-labelledby="customers-engagement-title" hidden>
+          <div class="card-head card-head--band">
+            <h2 id="customers-engagement-title">Engagement Summary</h2>
+            <span class="table-count" id="customers-engagement-count">0 leads</span>
+          </div>
+          <div id="customers-engagement-stats" class="cust-engagement-stats"></div>
+          <ul id="customers-engagement-list" class="overall-alerts-list"></ul>
+        </section>
+
+        <!-- Dead / Slow-Moving Stock Callout (shown below Filters on Inventory tab) -->
+        <section class="card card--rail" id="inventory-deadstock-card" aria-labelledby="inventory-deadstock-title" hidden>
+          <div class="card-head card-head--band">
+            <h2 id="inventory-deadstock-title">Dead / Slow-Moving Stock</h2>
+            <span class="table-count" id="inventory-deadstock-count">0 items</span>
+          </div>
+          <ul id="inventory-deadstock-list" class="overall-alerts-list"></ul>
+        </section>
+
+        <!-- Low-Stock Items Grouped by Supplier (shown below Filters on Suppliers tab) -->
+        <section class="card card--rail" id="suppliers-restock-card" aria-labelledby="suppliers-restock-title" hidden>
+          <div class="card-head card-head--band">
+            <h2 id="suppliers-restock-title">Low-Stock by Supplier</h2>
+            <span class="table-count" id="suppliers-restock-count">0 vendors</span>
+          </div>
+          <ul id="suppliers-restock-list" class="overall-alerts-list"></ul>
         </section>
       </aside>
 
@@ -151,8 +200,260 @@
           <article class="card kpi"><span class="kpi-label">Loading…</span><span class="kpi-value">—</span><span class="kpi-sub">Fetching data</span></article>
         </section>
 
-        <!-- Focused Chart.js Card -->
-        <section class="card chart-card" aria-labelledby="chart-title">
+        <!-- Overall Executive View (2 Charts + 2 Summary Cards) -->
+        <div id="overall-workspace" class="overall-workspace" hidden>
+          <!-- Middle Section: Two Side-by-Side Charts -->
+          <div class="overall-charts-grid">
+            <section class="card chart-card" aria-labelledby="overall-trend-title">
+              <div class="card-head">
+                <div>
+                  <h2 id="overall-trend-title">Sales &amp; Order Trend</h2>
+                  <p class="card-sub" id="overall-trend-subtitle">Revenue and order volume over the selected period</p>
+                </div>
+              </div>
+              <div class="chart-stage overall-chart-stage">
+                <canvas id="overall-trend-chart"></canvas>
+                <p class="chart-empty" id="overall-trend-empty" hidden>No sales data for the selected period.</p>
+              </div>
+            </section>
+
+            <section class="card chart-card" aria-labelledby="overall-pie-title">
+              <div class="card-head overall-pie-head">
+                <div>
+                  <h2 id="overall-pie-title">Sales &amp; Order Breakdown</h2>
+                  <p class="card-sub" id="overall-pie-subtitle">Sales share by crochet product category</p>
+                </div>
+                <div class="pie-toggle no-print" id="overall-pie-toggle" role="tablist" aria-label="Breakdown dimension">
+                  <button type="button" class="pie-chip is-active" data-pie-mode="category" aria-pressed="true">Category</button>
+                  <button type="button" class="pie-chip" data-pie-mode="courier" aria-pressed="false">Courier</button>
+                  <button type="button" class="pie-chip" data-pie-mode="payment" aria-pressed="false">Payment</button>
+                </div>
+              </div>
+              <div class="chart-stage overall-chart-stage">
+                <canvas id="overall-pie-chart"></canvas>
+                <p class="chart-empty" id="overall-pie-empty" hidden>No breakdown data for the selected period.</p>
+              </div>
+            </section>
+          </div>
+
+          <!-- Bottom Section: Full-Width Top-Selling Products Table -->
+          <section class="card card--table" aria-labelledby="overall-top-title">
+            <div class="card-head card-head--band">
+              <div>
+                <h2 id="overall-top-title">Top-Selling Products</h2>
+              </div>
+              <button type="button" class="btn-link-section no-print" data-jump-tab="products">View all →</button>
+            </div>
+            <div class="table-wrap">
+              <table class="report-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th class="num">Units Sold</th>
+                    <th class="num">Revenue</th>
+                    <th class="num">Stock on Hand</th>
+                    <th class="center">Avg Rating</th>
+                  </tr>
+                </thead>
+                <tbody id="overall-top-products-body">
+                  <tr><td colspan="5" class="empty-cell">Loading…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- Products Dual Charts (Top 5 vs. Slow-Moving + Sales by Category Donut) -->
+        <div id="products-charts-grid" class="overall-charts-grid" hidden>
+          <section class="card chart-card" aria-labelledby="prod-comp-title">
+            <div class="card-head">
+              <div>
+                <h2 id="prod-comp-title">Top 5 vs. Slow-Moving Products</h2>
+                <p class="card-sub" id="prod-comp-subtitle">Highest-revenue designs (rose) vs. lowest-moving items (amber)</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="prod-comp-chart"></canvas>
+              <p class="chart-empty" id="prod-comp-empty" hidden>No product sales data for the selected filters.</p>
+            </div>
+          </section>
+
+          <section class="card chart-card" aria-labelledby="prod-cat-title">
+            <div class="card-head">
+              <div>
+                <h2 id="prod-cat-title">Sales by Category</h2>
+                <p class="card-sub" id="prod-cat-subtitle">Revenue and unit share across crochet categories</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="prod-cat-chart"></canvas>
+              <p class="chart-empty" id="prod-cat-empty" hidden>No category sales data for the selected period.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Customers Dual Charts (New vs. Returning Over Time + Top Delivery Cities/Provinces) -->
+        <div id="customers-charts-grid" class="overall-charts-grid" hidden>
+          <section class="card chart-card" aria-labelledby="cust-overtime-title">
+            <div class="card-head">
+              <div>
+                <h2 id="cust-overtime-title">New vs. Returning Customers Over Time</h2>
+                <p class="card-sub" id="cust-overtime-subtitle">Orders placed by first-time vs. returning buyers</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="cust-overtime-chart"></canvas>
+              <p class="chart-empty" id="cust-overtime-empty" hidden>No order history for the selected period.</p>
+            </div>
+          </section>
+
+          <section class="card chart-card" aria-labelledby="cust-locations-title">
+            <div class="card-head">
+              <div>
+                <h2 id="cust-locations-title">Top Delivery Cities / Provinces</h2>
+                <p class="card-sub" id="cust-locations-subtitle">Order volume by delivery destination</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="cust-locations-chart"></canvas>
+              <p class="chart-empty" id="cust-locations-empty" hidden>No delivery addresses recorded for the selected period.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Transactions Visual Breakdowns & Reconciliation (2 Side-by-Side + Collection Trend) -->
+        <div id="transactions-charts-section" hidden>
+          <div class="overall-charts-grid">
+            <section class="card chart-card" aria-labelledby="tx-pm-title">
+              <div class="card-head">
+                <div>
+                  <h2 id="tx-pm-title">Sales &amp; Orders by Payment Method</h2>
+                  <p class="card-sub" id="tx-pm-subtitle">Revenue share across GCash, COD, Maya, and Bank Transfer</p>
+                </div>
+              </div>
+              <div class="chart-stage overall-chart-stage">
+                <canvas id="tx-pm-chart"></canvas>
+                <p class="chart-empty" id="tx-pm-empty" hidden>No payment data for the selected filters.</p>
+              </div>
+            </section>
+
+            <section class="card chart-card" aria-labelledby="tx-courier-title">
+              <div class="card-head">
+                <div>
+                  <h2 id="tx-courier-title">Orders &amp; Shipping by Courier Partner</h2>
+                  <p class="card-sub" id="tx-courier-subtitle">Order volume, shipping fees, and delivery completion rate</p>
+                </div>
+              </div>
+              <div class="chart-stage overall-chart-stage">
+                <canvas id="tx-courier-chart"></canvas>
+                <p class="chart-empty" id="tx-courier-empty" hidden>No courier data for the selected filters.</p>
+              </div>
+            </section>
+          </div>
+
+          <section class="card chart-card" aria-labelledby="tx-trend-title">
+            <div class="card-head">
+              <div>
+                <h2 id="tx-trend-title">Sales &amp; Cash Collection Trend</h2>
+                <p class="card-sub" id="tx-trend-subtitle">Booked sales vs. actual cash collected over time</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="tx-trend-chart"></canvas>
+              <p class="chart-empty" id="tx-trend-empty" hidden>No sales or collection data for the selected period.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Inventory Dual Charts (Stock Health Pie + Top Consumed / Fast-Moving Bar) -->
+        <div id="inventory-charts-grid" class="overall-charts-grid" hidden>
+          <section class="card chart-card" aria-labelledby="inv-health-title">
+            <div class="card-head">
+              <div>
+                <h2 id="inv-health-title">Stock Health Breakdown</h2>
+                <p class="card-sub" id="inv-health-subtitle">Proportion of tracked SKUs &amp; materials by stock status</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="inv-health-chart"></canvas>
+              <p class="chart-empty" id="inv-health-empty" hidden>No tracked stock items for the selected filters.</p>
+            </div>
+          </section>
+
+          <section class="card chart-card" aria-labelledby="inv-consumed-title">
+            <div class="card-head">
+              <div>
+                <h2 id="inv-consumed-title">Top Consumed / Fast-Moving Stock</h2>
+                <p class="card-sub" id="inv-consumed-subtitle">Materials &amp; finished items depleted fastest in the selected period</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="inv-consumed-chart"></canvas>
+              <p class="chart-empty" id="inv-consumed-empty" hidden>No material consumption or sales in the selected period.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Suppliers Dual Charts (Procurement Spend Pie + Lead Time Comparison Bar) -->
+        <div id="suppliers-charts-grid" class="overall-charts-grid" hidden>
+          <section class="card chart-card" aria-labelledby="sup-spend-title">
+            <div class="card-head">
+              <div>
+                <h2 id="sup-spend-title">Procurement Spend by Supplier</h2>
+                <p class="card-sub" id="sup-spend-subtitle">Share of material procurement budget per vendor</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="sup-spend-chart"></canvas>
+              <p class="chart-empty" id="sup-spend-empty" hidden>No procurement spend data for the selected filters.</p>
+            </div>
+          </section>
+
+          <section class="card chart-card" aria-labelledby="sup-leadtime-title">
+            <div class="card-head">
+              <div>
+                <h2 id="sup-leadtime-title">Supplier Lead Time Comparison</h2>
+                <p class="card-sub" id="sup-leadtime-subtitle">Average delivery days per vendor (lower is faster)</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="sup-leadtime-chart"></canvas>
+              <p class="chart-empty" id="sup-leadtime-empty" hidden>No supplier lead times recorded.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Staff Dual Charts (Staff by Role Pie + Active vs. Inactive Breakdown) -->
+        <div id="staff-charts-grid" class="overall-charts-grid" hidden>
+          <section class="card chart-card" aria-labelledby="staff-role-title">
+            <div class="card-head">
+              <div>
+                <h2 id="staff-role-title">Staff by Role</h2>
+                <p class="card-sub" id="staff-role-subtitle">Distribution of team accounts across assigned roles</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="staff-role-chart"></canvas>
+              <p class="chart-empty" id="staff-role-empty" hidden>No staff accounts match the selected filters.</p>
+            </div>
+          </section>
+
+          <section class="card chart-card" aria-labelledby="staff-status-title">
+            <div class="card-head">
+              <div>
+                <h2 id="staff-status-title">Active vs. Inactive Status Breakdown</h2>
+                <p class="card-sub" id="staff-status-subtitle">Audit active system access vs. deactivated accounts</p>
+              </div>
+            </div>
+            <div class="chart-stage overall-chart-stage">
+              <canvas id="staff-status-chart"></canvas>
+              <p class="chart-empty" id="staff-status-empty" hidden>No staff accounts match the selected filters.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Focused Chart.js Card (Individual Section Tabs) -->
+        <section class="card chart-card" id="standard-chart-card" aria-labelledby="chart-title">
           <div class="card-head">
             <div>
               <h2 id="chart-title">Overview Chart</h2>
@@ -165,13 +466,20 @@
           </div>
         </section>
 
-        <!-- Full Data Table Card -->
-        <section class="card card--table" aria-labelledby="table-title">
+        <!-- Full Data Table Card (Individual Section Tabs) -->
+        <section class="card card--table" id="standard-table-card" aria-labelledby="table-title">
           <div class="card-head card-head--band">
             <div>
               <h2 id="table-title">Products Report</h2>
             </div>
-            <span class="table-count" id="table-count">0 records</span>
+            <div class="table-head-right">
+              <div class="pie-toggle no-print" id="inv-table-toggle" role="tablist" aria-label="Inventory stock view" hidden>
+                <button type="button" class="pie-chip is-active" data-inv-type="All" aria-pressed="true">All</button>
+                <button type="button" class="pie-chip" data-inv-type="Raw Materials" aria-pressed="false">Raw Materials</button>
+                <button type="button" class="pie-chip" data-inv-type="Finished Goods" aria-pressed="false">Finished Products</button>
+              </div>
+              <span class="table-count" id="table-count">0 records</span>
+            </div>
           </div>
           <div class="table-wrap">
             <table class="report-table" id="report-table">

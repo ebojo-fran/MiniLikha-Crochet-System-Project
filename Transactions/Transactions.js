@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabaseClient.js';
 const TABLES = {
   transactions: 'transactions',
   transactionDetails: 'transaction_details',
+  shipmentUpdates: 'shipment_updates',
   customers: 'customer_management',
   products: 'product_management',
   materialsRequired: 'materials_required',
@@ -14,14 +15,14 @@ const TABLES = {
 };
 
 const DEFAULT_DELIVERY_STATUSES = [
-  'Pending',
+  'Order Placed',
   'Processing',
   'Shipped',
   'Delivered',
   'Cancelled',
 ];
 
-const STATUS_PILL_OPTIONS = ['All', 'Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+const STATUS_PILL_OPTIONS = ['All', 'Order Placed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
 const DELAYED_SHIPMENT_DAYS = 5;
 
 const COLUMNS = [
@@ -102,6 +103,92 @@ const els = {
 /* ==========================================================
    DATA LOADING (SUPABASE)
    ========================================================== */
+function parseAddressMeta(rawAddress) {
+  const str = typeof rawAddress === 'string' ? rawAddress.trim() : '';
+  if (!str) return { address: '', courier: '', tracking: '' };
+  const parts = str.split('|').map(p => p.trim()).filter(Boolean);
+  const addressParts = [];
+  let courier = '';
+  let tracking = '';
+
+  parts.forEach(part => {
+    const courierMatch = part.match(/^courier\s*:\s*(.+)$/i);
+    if (courierMatch) {
+      courier = courierMatch[1].replace(/\s*\([^)]*\)\s*$/i, '').trim();
+      return;
+    }
+    const trackingMatch = part.match(/^tracking(?:\s*(?:no\.?|number|#))?\s*:\s*(.+)$/i);
+    if (trackingMatch) {
+      tracking = trackingMatch[1].trim();
+      return;
+    }
+    addressParts.push(part);
+  });
+
+  return {
+    address: addressParts.join(', '),
+    courier,
+    tracking,
+  };
+}
+
+function generateWaybill(courierName, txId, createdAt) {
+  const c = String(courierName || '').toLowerCase();
+  let prefix = 'MLW';
+  if (c.includes('j&t') || c.includes('jt')) prefix = 'JT';
+  else if (c.includes('spx') || c.includes('shopee')) prefix = 'SPXPH';
+  else if (c.includes('lbc')) prefix = 'LBC';
+  else if (c.includes('flash')) prefix = 'FE';
+
+  const d = createdAt ? new Date(createdAt) : new Date();
+  const safeDate = Number.isNaN(d.getTime()) ? new Date() : d;
+  const yy = String(safeDate.getFullYear()).slice(-2);
+  const mm = String(safeDate.getMonth() + 1).padStart(2, '0');
+  const dd = String(safeDate.getDate()).padStart(2, '0');
+  const numPart = String(Number(txId) || 0).padStart(4, '0').slice(-4);
+  return `${prefix}${yy}${mm}${dd}${numPart}`;
+}
+
+function normalizeDeliveryStatus(raw) {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s || s.toLowerCase() === 'pending') return 'Order Placed';
+  return s;
+}
+
+function syncMissingCourierFields(rows) {
+  const updates = [];
+  rows.forEach(row => {
+    const rawAddr = (typeof row.delivery_address === 'string' && row.delivery_address.trim())
+      || (typeof row.shipping_address === 'string' && row.shipping_address.trim())
+      || '';
+    const parsed = rawAddr.includes('|') ? parseAddressMeta(rawAddr) : { address: rawAddr, courier: '', tracking: '' };
+    const dbCourier = typeof row.courier_name === 'string' ? row.courier_name.trim() : '';
+    const dbTracking = typeof row.tracking_number === 'string' ? row.tracking_number.trim() : '';
+    const resolvedCourier = dbCourier || parsed.courier || 'J&T Express';
+    const resolvedTracking = dbTracking || parsed.tracking || generateWaybill(resolvedCourier, row.transaction_id, row.created_at);
+
+    const patch = {};
+    if (!dbCourier) patch.courier_name = resolvedCourier;
+    if (!dbTracking) patch.tracking_number = resolvedTracking;
+    if (rawAddr.includes('|') && parsed.address && parsed.address !== rawAddr && (parsed.courier || parsed.tracking)) {
+      patch.delivery_address = parsed.address;
+    }
+    if (String(row.order_status || '').trim().toLowerCase() === 'pending') {
+      patch.order_status = 'Order Placed';
+    }
+    if (Object.keys(patch).length > 0) {
+      updates.push({ id: row.transaction_id, patch });
+    }
+  });
+
+  if (!updates.length) return;
+  Promise.all(
+    updates.map(({ id, patch }) =>
+      supabase.from(TABLES.transactions).update(patch).eq('transaction_id', id)
+    )
+  ).catch(err => console.warn('Could not sync courier/tracking fields:', err));
+}
+
 function mapTransactionRow(row, customersById, staffById, categoriesByTxId) {
   const txId = row.transaction_id;
   const tnx = typeof row.tnx_code === 'string' ? row.tnx_code.trim() : '';
@@ -111,13 +198,20 @@ function mapTransactionRow(row, customersById, staffById, categoriesByTxId) {
   const directCustomerName = typeof row.customer_name === 'string' ? row.customer_name.trim() : '';
   const directShippingAddr = typeof row.shipping_address === 'string' ? row.shipping_address.trim() : '';
   const fallbackDeliveryAddr = typeof row.delivery_address === 'string' ? row.delivery_address.trim() : '';
+  const parsedAddr = parseAddressMeta(directShippingAddr || fallbackDeliveryAddr);
   const rawDriverId = row.deliverer_driver_id ?? row.processed_by ?? null;
   const driverRecord = rawDriverId != null ? staffById.get(rawDriverId) : null;
   const assignedDriver = driverRecord?.full_name
     || (rawDriverId != null ? `Driver #${rawDriverId}` : 'Unassigned');
-  const deliveryStatus = (typeof row.delivery_status === 'string' && row.delivery_status.trim())
-    ? row.delivery_status.trim()
-    : (row.order_status || 'Pending');
+  const deliveryStatus = normalizeDeliveryStatus(
+    (typeof row.delivery_status === 'string' && row.delivery_status.trim())
+      ? row.delivery_status.trim()
+      : row.order_status
+  );
+  const dbCourier = typeof row.courier_name === 'string' ? row.courier_name.trim() : '';
+  const dbTracking = typeof row.tracking_number === 'string' ? row.tracking_number.trim() : '';
+  const courierName = dbCourier || parsedAddr.courier || 'J&T Express';
+  const trackingNumber = dbTracking || parsedAddr.tracking || generateWaybill(courierName, txId, row.created_at);
 
   return {
     id: txId,
@@ -126,7 +220,7 @@ function mapTransactionRow(row, customersById, staffById, categoriesByTxId) {
     date: row.created_at ?? null,
     customerId: row.customer_id ?? null,
     customer: directCustomerName || customerRecord?.customer_name || (row.customer_id != null ? `Customer #${row.customer_id}` : '—'),
-    deliveryAddress: directShippingAddr || fallbackDeliveryAddr || '—',
+    deliveryAddress: parsedAddr.address || '—',
     subtotal: Number(row.subtotal ?? 0),
     vatAmount: Number(row.vat_amount ?? 0),
     shippingFee: Number(row.shipping_fee ?? 0),
@@ -134,8 +228,8 @@ function mapTransactionRow(row, customersById, staffById, categoriesByTxId) {
     total: row.total_amount ?? 0,
     paymentAmount: row.payment_amount ?? 0,
     paymentMethod: row.payment_method || '—',
-    courierName: (typeof row.courier_name === 'string' && row.courier_name.trim()) ? row.courier_name.trim() : '—',
-    trackingNumber: (typeof row.tracking_number === 'string' && row.tracking_number.trim()) ? row.tracking_number.trim() : '',
+    courierName,
+    trackingNumber,
     shippedAt: row.shipped_at ?? row.delivery_date ?? row.created_at ?? null,
     driverId: rawDriverId,
     assignedDriver,
@@ -177,6 +271,9 @@ async function loadData() {
     ]);
 
     if (txRes.error) throw txRes.error;
+
+    // Auto-persist courier_name, tracking_number, and cleaned delivery_address for new storefront orders
+    syncMissingCourierFields(txRes.data ?? []);
 
     // Lookup maps (gracefully tolerate empty/missing auxiliary tables)
     state.customersById = new Map(
@@ -269,7 +366,9 @@ async function loadData() {
 
     const statusSet = new Set(DEFAULT_DELIVERY_STATUSES);
     state.transactions.forEach(tx => {
-      if (tx.deliveryStatus) statusSet.add(tx.deliveryStatus);
+      if (tx.deliveryStatus && tx.deliveryStatus.toLowerCase() !== 'pending') {
+        statusSet.add(tx.deliveryStatus);
+      }
     });
     state.statuses = Array.from(statusSet);
 
@@ -304,6 +403,43 @@ async function updateStatus(id, status, selectEl) {
       .eq('transaction_id', tx.id);
 
     if (error) throw error;
+
+    // Record the new shipment update in shipment_updates (best-effort if RLS allows)
+    const courier = tx.courierName && tx.courierName !== '—' ? tx.courierName : 'MiniLikha Courier';
+    const stLower = String(status || '').toLowerCase();
+    let statusTitle = `Order ${status}`;
+    let desc = `Status updated to ${status}`;
+    let location = 'MiniLikha Workshop';
+    if (stLower === 'processing') {
+      statusTitle = '[MiniLikha Workshop] Order Confirmed & Packed';
+      desc = 'Items handcrafted, quality-checked, and packed for courier handover';
+      location = 'MiniLikha Workshop';
+    } else if (stLower === 'shipped') {
+      statusTitle = `[Bacolod Hub] Picked Up by ${courier}`;
+      desc = tx.trackingNumber ? `Parcel scanned outbound · Waybill ${tx.trackingNumber}` : 'Parcel collected by courier';
+      location = 'Bacolod Hub';
+    } else if (stLower === 'delivered') {
+      statusTitle = `Delivered · Signed by ${tx.customer}`;
+      desc = `Parcel delivered to ${tx.deliveryAddress}`;
+      location = tx.deliveryAddress || 'Destination';
+    } else if (stLower === 'cancelled') {
+      statusTitle = 'Order Cancelled';
+      desc = 'Order was cancelled before dispatch';
+      location = 'MiniLikha Workshop';
+    }
+    supabase
+      .from(TABLES.shipmentUpdates)
+      .insert([{
+        transaction_id: tx.id,
+        status_title: statusTitle,
+        description: desc,
+        location,
+        created_at: new Date().toISOString(),
+      }])
+      .then(({ error: shipErr }) => {
+        if (shipErr) console.warn('Could not insert shipment_updates row:', shipErr.message);
+      });
+
     render();
   } catch (err) {
     console.error('Failed to update delivery status:', err);
@@ -478,9 +614,14 @@ function renderBody() {
   rows.forEach(item => {
     const tr = document.createElement('tr');
     if (state.section === 'transactions') {
-      const days = getDaysInTransit(item);
-      if (days !== null && days > DELAYED_SHIPMENT_DAYS) {
-        tr.classList.add('row-delayed');
+      const statusLower = String(item.deliveryStatus || '').toLowerCase();
+      if (statusLower === 'cancelled' || statusLower === 'canceled') {
+        tr.classList.add('row-cancelled');
+      } else {
+        const days = getDaysInTransit(item);
+        if (days !== null && days > DELAYED_SHIPMENT_DAYS) {
+          tr.classList.add('row-delayed');
+        }
       }
     }
     cols.forEach(col => {
@@ -555,58 +696,52 @@ function renderCourierCell(tx) {
   nameEl.textContent = tx.courierName || '—';
   wrap.appendChild(nameEl);
 
-  if (tx.trackingNumber) {
-    const trackRow = document.createElement('div');
-    trackRow.className = 'courier-track-row';
+  const waybill = tx.trackingNumber || generateWaybill(tx.courierName, tx.id, tx.date);
+  const trackRow = document.createElement('div');
+  trackRow.className = 'courier-track-row';
 
-    const codeEl = document.createElement('span');
-    codeEl.className = 'courier-waybill';
-    codeEl.textContent = tx.trackingNumber;
+  const codeEl = document.createElement('span');
+  codeEl.className = 'courier-waybill';
+  codeEl.textContent = waybill;
 
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'copy-track-btn';
-    copyBtn.title = 'Copy tracking number';
-    copyBtn.setAttribute('aria-label', `Copy tracking number ${tx.trackingNumber}`);
-    const ICON_COPY = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-    const ICON_CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-    copyBtn.innerHTML = ICON_COPY;
-    copyBtn.addEventListener('click', async event => {
-      event.stopPropagation();
-      try {
-        await navigator.clipboard.writeText(tx.trackingNumber);
-      } catch {
-        const tmp = document.createElement('input');
-        tmp.value = tx.trackingNumber;
-        document.body.appendChild(tmp);
-        tmp.select();
-        document.execCommand('copy');
-        tmp.remove();
-      }
-      copyBtn.classList.add('is-copied');
-      copyBtn.innerHTML = ICON_CHECK;
-      setTimeout(() => {
-        copyBtn.classList.remove('is-copied');
-        copyBtn.innerHTML = ICON_COPY;
-      }, 1400);
-    });
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'copy-track-btn';
+  copyBtn.title = 'Copy tracking number';
+  copyBtn.setAttribute('aria-label', `Copy tracking number ${waybill}`);
+  const ICON_COPY = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const ICON_CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  copyBtn.innerHTML = ICON_COPY;
+  copyBtn.addEventListener('click', async event => {
+    event.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(waybill);
+    } catch {
+      const tmp = document.createElement('input');
+      tmp.value = waybill;
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand('copy');
+      tmp.remove();
+    }
+    copyBtn.classList.add('is-copied');
+    copyBtn.innerHTML = ICON_CHECK;
+    setTimeout(() => {
+      copyBtn.classList.remove('is-copied');
+      copyBtn.innerHTML = ICON_COPY;
+    }, 1400);
+  });
 
-    const trackLink = document.createElement('a');
-    trackLink.className = 'track-link';
-    trackLink.href = getTrackingUrl(tx.courierName, tx.trackingNumber);
-    trackLink.target = '_blank';
-    trackLink.rel = 'noopener noreferrer';
-    trackLink.textContent = 'Track ↗';
-    trackLink.addEventListener('click', event => event.stopPropagation());
+  const trackLink = document.createElement('a');
+  trackLink.className = 'track-link';
+  trackLink.href = getTrackingUrl(tx.courierName, waybill);
+  trackLink.target = '_blank';
+  trackLink.rel = 'noopener noreferrer';
+  trackLink.textContent = 'Track ↗';
+  trackLink.addEventListener('click', event => event.stopPropagation());
 
-    trackRow.append(codeEl, copyBtn, trackLink);
-    wrap.appendChild(trackRow);
-  } else {
-    const emptyEl = document.createElement('span');
-    emptyEl.className = 'courier-empty';
-    emptyEl.textContent = 'Awaiting waybill';
-    wrap.appendChild(emptyEl);
-  }
+  trackRow.append(codeEl, copyBtn, trackLink);
+  wrap.appendChild(trackRow);
 
   return wrap;
 }
@@ -770,7 +905,7 @@ function formatTimelineStamp(dateObj) {
   return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
 }
 
-function renderTrackingTimeline(tx) {
+function renderTrackingTimeline(tx, dbUpdates = null) {
   if (!els.modalTrackTimeline || !els.modalTrackBanner) return;
 
   const courier = tx.courierName && tx.courierName !== '—' ? tx.courierName : 'MiniLikha Courier';
@@ -851,61 +986,72 @@ function renderTrackingTimeline(tx) {
     els.modalTrackBanner.textContent = 'Order has been received and is awaiting confirmation and preparation at MiniLikha Workshop.';
   }
 
-  // Build chronological events (oldest -> newest, then reverse so newest is at top)
-  const baseDate = tx.date ? new Date(tx.date) : new Date();
-  const addHours = (d, h) => new Date(d.getTime() + h * 3600000);
-  const events = [];
-
-  events.push({
-    title: 'Order Placed',
-    desc: `Order ${tx.displayId} received by MiniLikha Crochet`,
-    time: baseDate,
-  });
-
-  if (stLower === 'cancelled') {
-    events.push({
-      title: 'Order Cancelled',
-      desc: 'Order was cancelled before dispatch',
-      time: addHours(baseDate, 4),
-    });
+  // Use stored shipment_updates from Supabase when available; otherwise fall back to generated milestones
+  let ordered;
+  if (Array.isArray(dbUpdates) && dbUpdates.length > 0) {
+    ordered = dbUpdates
+      .slice()
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .map(u => ({
+        title: u.status_title || 'Shipment Update',
+        desc: u.description || (u.location ? `Location: ${u.location}` : ''),
+        time: u.created_at ? new Date(u.created_at) : null,
+      }));
   } else {
-    if (stLower === 'processing' || stLower === 'shipped' || stLower === 'delivered') {
+    const baseDate = tx.date ? new Date(tx.date) : new Date();
+    const addHours = (d, h) => new Date(d.getTime() + h * 3600000);
+    const events = [];
+
+    events.push({
+      title: 'Order Placed',
+      desc: `Order ${tx.displayId} received by MiniLikha Crochet`,
+      time: baseDate,
+    });
+
+    if (stLower === 'cancelled') {
       events.push({
-        title: '[MiniLikha Workshop] Order Confirmed & Packed',
-        desc: 'Items handcrafted, quality-checked, and packed for courier handover',
-        time: addHours(baseDate, 6),
+        title: 'Order Cancelled',
+        desc: 'Order was cancelled before dispatch',
+        time: addHours(baseDate, 4),
       });
-    }
-    if (stLower === 'shipped' || stLower === 'delivered') {
-      events.push({
-        title: `[Bacolod Hub] Picked Up by ${courier}`,
-        desc: waybill ? `Parcel scanned outbound · Waybill ${waybill}` : 'Parcel collected by courier',
-        time: addHours(baseDate, 22),
-      });
-      events.push({
-        title: `[Bacolod Sorting Facility] Departed Facility`,
-        desc: 'In transit to destination delivery hub',
-        time: addHours(baseDate, 34),
-      });
-      if (stLower === 'delivered' || (days !== null && days >= 2)) {
+    } else {
+      if (stLower === 'processing' || stLower === 'shipped' || stLower === 'delivered') {
         events.push({
-          title: 'In Transit to Delivery Address',
-          desc: `Arrived at local delivery hub for ${tx.deliveryAddress}`,
-          time: addHours(baseDate, 52),
+          title: '[MiniLikha Workshop] Order Confirmed & Packed',
+          desc: 'Items handcrafted, quality-checked, and packed for courier handover',
+          time: addHours(baseDate, 6),
+        });
+      }
+      if (stLower === 'shipped' || stLower === 'delivered') {
+        events.push({
+          title: `[Bacolod Hub] Picked Up by ${courier}`,
+          desc: waybill ? `Parcel scanned outbound · Waybill ${waybill}` : 'Parcel collected by courier',
+          time: addHours(baseDate, 22),
+        });
+        events.push({
+          title: `[Bacolod Sorting Facility] Departed Facility`,
+          desc: 'In transit to destination delivery hub',
+          time: addHours(baseDate, 34),
+        });
+        if (stLower === 'delivered' || (days !== null && days >= 2)) {
+          events.push({
+            title: 'In Transit to Delivery Address',
+            desc: `Arrived at local delivery hub for ${tx.deliveryAddress}`,
+            time: addHours(baseDate, 52),
+          });
+        }
+      }
+      if (stLower === 'delivered') {
+        const delDate = tx.deliveryDate ? new Date(`${tx.deliveryDate}T15:30:00`) : addHours(baseDate, 74);
+        events.push({
+          title: `Delivered · Signed by ${tx.customer}`,
+          desc: `Parcel delivered to ${tx.deliveryAddress}`,
+          time: delDate,
         });
       }
     }
-    if (stLower === 'delivered') {
-      const delDate = tx.deliveryDate ? new Date(`${tx.deliveryDate}T15:30:00`) : addHours(baseDate, 74);
-      events.push({
-        title: `Delivered · Signed by ${tx.customer}`,
-        desc: `Parcel delivered to ${tx.deliveryAddress}`,
-        time: delDate,
-      });
-    }
+    ordered = events.reverse();
   }
-
-  const ordered = events.reverse();
   const frag = document.createDocumentFragment();
   ordered.forEach((ev, idx) => {
     const li = document.createElement('li');
@@ -998,16 +1144,27 @@ async function openTransactionModal(tx) {
   els.modal.showModal();
 
   try {
-    const { data, error } = await supabase
-      .from(TABLES.transactionDetails)
-      .select('detail_id, transaction_id, product_id, variation_name, quantity, unit_price, custom_options, custom_notes')
-      .eq('transaction_id', tx.id)
-      .order('detail_id', { ascending: true })
-      .abortSignal(detailsController.signal);
+    const [detailRes, shipRes] = await Promise.all([
+      supabase
+        .from(TABLES.transactionDetails)
+        .select('detail_id, transaction_id, product_id, variation_name, quantity, unit_price, custom_options, custom_notes')
+        .eq('transaction_id', tx.id)
+        .order('detail_id', { ascending: true })
+        .abortSignal(detailsController.signal),
+      supabase
+        .from(TABLES.shipmentUpdates)
+        .select('update_id, transaction_id, status_title, description, location, created_at')
+        .eq('transaction_id', tx.id)
+        .order('created_at', { ascending: false })
+        .abortSignal(detailsController.signal),
+    ]);
 
-    if (error) throw error;
+    if (detailRes.error) throw detailRes.error;
 
-    renderTransactionDetails(data ?? []);
+    renderTransactionDetails(detailRes.data ?? []);
+    if (!shipRes.error && Array.isArray(shipRes.data) && shipRes.data.length > 0) {
+      renderTrackingTimeline(tx, shipRes.data);
+    }
   } catch (err) {
     if (err.name === 'AbortError' || detailsController.signal.aborted) return;
     console.error('Failed to load transaction details from Supabase:', err);

@@ -278,6 +278,15 @@ body {
 .sales-table tbody tr.row-delayed td:first-child {
   box-shadow: inset 3px 0 0 #f59e0b;
 }
+.sales-table tbody tr.row-cancelled {
+  background-color: #fef2f2;
+}
+.sales-table tbody tr.row-cancelled:hover {
+  background-color: #fee2e2;
+}
+.sales-table tbody tr.row-cancelled td:first-child {
+  box-shadow: inset 3px 0 0 #dc2626;
+}
 
 .driver-select,
 .status-select {
