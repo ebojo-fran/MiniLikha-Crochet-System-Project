@@ -513,6 +513,49 @@ h1, h2, h3, p { margin: 0; }
   .report-layout {
     grid-template-columns: 16rem minmax(0, 1fr);
   }
+  #standard-table-card {
+    grid-column: 1 / -1;
+  }
+  .report-layout.is-products {
+    align-items: stretch;
+  }
+  .report-layout.is-products .filters-rail {
+    display: flex;
+    flex-direction: column;
+  }
+  .report-layout.is-products .filters-rail > .card:first-child {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .report-layout.is-products .filters-rail > .card:first-child .card-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .report-layout.is-products .filters-form {
+    flex: 1;
+  }
+  .report-layout.is-products .btn-reset {
+    margin-top: auto;
+  }
+  .report-layout.is-rail-table #standard-table-card {
+    grid-column: auto;
+  }
+  .report-layout.is-rail-table .table-wrap {
+    overflow-x: visible;
+  }
+  .report-layout.is-rail-table .report-table {
+    font-size: 0.72rem;
+    table-layout: auto;
+  }
+  .report-layout.is-rail-table .report-table th {
+    font-size: 0.64rem;
+    padding: 0.52rem 0.42rem;
+  }
+  .report-layout.is-rail-table .report-table td {
+    padding: 0.5rem 0.42rem;
+  }
 }
 
 .filters-rail,

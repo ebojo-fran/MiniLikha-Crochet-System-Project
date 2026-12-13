@@ -13,6 +13,7 @@ import {
   formatReadableDate,
   hasDateFilter,
 } from '../lib/reportsApi.js';
+import { enableCalendarDragRange } from '../lib/dateRangeDrag.js';
 
 /* ============================================================================
    State & DOM References
@@ -279,7 +280,7 @@ const TAB_CONFIG = {
       { key: 'name', label: 'Product' },
       { key: 'category', label: 'Category' },
       { key: 'unitsSold', label: 'Units Sold', cls: 'num', render: r => fmtNum(r.unitsSold) },
-      { key: 'revenue', label: 'Revenue', cls: 'num', render: r => fmtPeso(r.revenue) },
+      { key: 'revenue', label: 'Sales', cls: 'num', render: r => fmtPesoWhole(r.revenue) },
       { key: 'stockDisplay', label: 'Stock on Hand', cls: 'num' },
       { key: 'avgRating', label: 'Avg Rating', cls: 'center' },
     ],
@@ -293,7 +294,7 @@ const TAB_CONFIG = {
     statusOptions: ['In Stock', 'Low Stock', 'Out of Stock', 'Made to Order'],
     defaultSort: 'revenue',
     sortOptions: [
-      { value: 'revenue', label: 'Highest Revenue' },
+      { value: 'revenue', label: 'Highest Sales' },
       { value: 'units', label: 'Most Units Sold' },
       { value: 'rating', label: 'Highest Rated' },
       { value: 'wishlisted', label: 'Most Wishlisted' },
@@ -977,6 +978,68 @@ function renderOverallTrendChart(trend) {
   });
 }
 
+const pieSlicePercentPlugin = {
+  id: 'pieSlicePercent',
+  afterDatasetsDraw(chart) {
+    const { ctx, data } = chart;
+    const meta = chart.getDatasetMeta(0);
+    if (!meta || !meta.data || !meta.data.length) return;
+    const values = data.datasets[0]?.data || [];
+    const total = values.reduce((s, v) => s + (Number(v) || 0), 0);
+    if (total <= 0) return;
+    const nonZeroCount = values.filter(v => Number(v) > 0).length;
+
+    ctx.save();
+    ctx.font = nonZeroCount === 1 ? '700 14px Poppins, sans-serif' : '600 11px Poppins, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    meta.data.forEach((arc, idx) => {
+      const val = Number(values[idx]) || 0;
+      if (val <= 0) return;
+      const pct = Math.round((val / total) * 100);
+      if (nonZeroCount > 1 && pct < 4) return;
+      if (nonZeroCount === 1) {
+        ctx.fillText('100%', arc.x, arc.y);
+      } else {
+        const angle = (arc.startAngle + arc.endAngle) / 2;
+        const radius = arc.innerRadius + (arc.outerRadius - arc.innerRadius) * 0.62;
+        ctx.fillText(`${pct}%`, arc.x + Math.cos(angle) * radius, arc.y + Math.sin(angle) * radius);
+      }
+    });
+    ctx.restore();
+  },
+};
+
+function pieBorderWidthFor(values) {
+  return (values || []).filter(v => Number(v) > 0).length > 1 ? 2 : 0;
+}
+
+function pieLegendWithPct(grandTotal) {
+  return {
+    position: 'right',
+    labels: {
+      boxWidth: 11,
+      font: { size: 11 },
+      generateLabels(chart) {
+        const ds = chart.data.datasets[0];
+        return chart.data.labels.map((lbl, i) => {
+          const pct = Math.round(((Number(ds.data[i]) || 0) / (grandTotal || 1)) * 100);
+          return {
+            text: `${lbl} (${pct}%)`,
+            fillStyle: ds.backgroundColor[i],
+            strokeStyle: '#ffffff',
+            lineWidth: 1,
+            hidden: !chart.getDataVisibility(i),
+            index: i,
+          };
+        });
+      },
+    },
+  };
+}
+
 function renderOverallPieChart(breakdownCharts) {
   if (overallPieChart) {
     overallPieChart.destroy();
@@ -987,7 +1050,7 @@ function renderOverallPieChart(breakdownCharts) {
   const mode = state.pieMode || 'category';
   const pie = breakdownCharts[mode] || breakdownCharts.category;
   const subLabels = {
-    category: 'Sales revenue share by crochet product category',
+    category: 'Sales share by crochet product category',
     courier: 'Order share by courier partner',
     payment: 'Order share by payment method',
   };
@@ -999,6 +1062,7 @@ function renderOverallPieChart(breakdownCharts) {
   if (!hasData || typeof window.Chart === 'undefined') return;
 
   const palette = ['#b42857', '#d33c6e', '#e88fac', '#2563eb', '#2f8f6b', '#f59e0b', '#7c3aed', '#0891b2'];
+  const grandTotal = pie.data.reduce((a, b) => a + (Number(b) || 0), 0) || 1;
   overallPieChart = new window.Chart(el.overallPieCanvas.getContext('2d'), {
     type: 'pie',
     data: {
@@ -1008,20 +1072,20 @@ function renderOverallPieChart(breakdownCharts) {
         data: pie.data,
         backgroundColor: pie.labels.map((_, i) => palette[i % palette.length]),
         borderColor: '#ffffff',
-        borderWidth: 2,
+        borderWidth: pieBorderWidthFor(pie.data),
       }],
     },
+    plugins: [pieSlicePercentPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { position: 'right', labels: { boxWidth: 11, font: { size: 11 } } },
+        legend: pieLegendWithPct(grandTotal),
         tooltip: {
           callbacks: {
             label: ctx => {
-              const total = ctx.dataset.data.reduce((a, b) => a + b, 0) || 1;
-              const pct = Math.round((ctx.parsed / total) * 100);
-              const val = pie.isMoney ? fmtPeso(ctx.parsed) : `${fmtNum(ctx.parsed)} orders`;
+              const pct = Math.round((ctx.parsed / grandTotal) * 100);
+              const val = pie.isMoney ? fmtPesoWhole(ctx.parsed) : `${fmtNum(ctx.parsed)} orders`;
               return `${ctx.label}: ${val} (${pct}%)`;
             },
           },
@@ -1140,6 +1204,7 @@ function renderProductsCharts(productsCharts) {
     el.prodCatCanvas.hidden = !hasDonut;
     if (hasDonut) {
       const palette = ['#b42857', '#d33c6e', '#e88fac', '#2563eb', '#2f8f6b', '#f59e0b', '#7c3aed', '#0891b2'];
+      const grandTotal = donut.revenue.reduce((a, b) => a + (Number(b) || 0), 0) || 1;
       prodCatChart = new window.Chart(el.prodCatCanvas.getContext('2d'), {
         type: 'pie',
         data: {
@@ -1149,14 +1214,15 @@ function renderProductsCharts(productsCharts) {
             data: donut.revenue,
             backgroundColor: donut.labels.map((_, i) => palette[i % palette.length]),
             borderColor: '#ffffff',
-            borderWidth: 2,
+            borderWidth: pieBorderWidthFor(donut.revenue),
           }],
         },
+        plugins: [pieSlicePercentPlugin],
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { position: 'right', labels: { boxWidth: 11, font: { size: 11 } } },
+            legend: pieLegendWithPct(grandTotal),
             tooltip: {
               callbacks: {
                 label: ctx => {
@@ -1323,6 +1389,7 @@ function renderTransactionsCharts(txCharts) {
     el.txPmCanvas.hidden = !hasPm;
     if (hasPm) {
       const palette = ['#b42857', '#d33c6e', '#e88fac', '#2563eb', '#2f8f6b', '#f59e0b'];
+      const grandTotal = pm.sales.reduce((a, b) => a + (Number(b) || 0), 0) || 1;
       txPmChart = new window.Chart(el.txPmCanvas.getContext('2d'), {
         type: 'pie',
         data: {
@@ -1332,19 +1399,19 @@ function renderTransactionsCharts(txCharts) {
             data: pm.sales,
             backgroundColor: pm.labels.map((_, i) => palette[i % palette.length]),
             borderColor: '#ffffff',
-            borderWidth: 2,
+            borderWidth: pieBorderWidthFor(pm.sales),
           }],
         },
+        plugins: [pieSlicePercentPlugin],
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { position: 'right', labels: { boxWidth: 11, font: { size: 11 } } },
+            legend: pieLegendWithPct(grandTotal),
             tooltip: {
               callbacks: {
                 label: ctx => {
-                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0) || 1;
-                  const pct = Math.round((ctx.parsed / total) * 100);
+                  const pct = Math.round((ctx.parsed / grandTotal) * 100);
                   const ord = pm.orders[ctx.dataIndex] || 0;
                   return `${ctx.label}: ${fmtPesoWhole(ctx.parsed)} (${pct}%) · ${fmtNum(ord)} orders`;
                 },
@@ -1493,6 +1560,7 @@ function renderInventoryCharts(invCharts) {
     el.invHealthEmpty.hidden = hasH;
     el.invHealthCanvas.hidden = !hasH;
     if (hasH) {
+      const grandTotal = h.data.reduce((a, b) => a + (Number(b) || 0), 0) || 1;
       invHealthChart = new window.Chart(el.invHealthCanvas.getContext('2d'), {
         type: 'pie',
         data: {
@@ -1501,19 +1569,19 @@ function renderInventoryCharts(invCharts) {
             data: h.data,
             backgroundColor: ['#2f8f6b', '#f59e0b', '#dc2626'],
             borderColor: '#ffffff',
-            borderWidth: 2,
+            borderWidth: pieBorderWidthFor(h.data),
           }],
         },
+        plugins: [pieSlicePercentPlugin],
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { position: 'right', labels: { boxWidth: 11, font: { size: 11 } } },
+            legend: pieLegendWithPct(grandTotal),
             tooltip: {
               callbacks: {
                 label: ctx => {
-                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0) || 1;
-                  const pct = Math.round((ctx.parsed / total) * 100);
+                  const pct = Math.round((ctx.parsed / grandTotal) * 100);
                   return `${ctx.label}: ${fmtNum(ctx.parsed)} items (${pct}%)`;
                 },
               },
@@ -1620,6 +1688,7 @@ function renderSuppliersCharts(supCharts) {
     el.supSpendCanvas.hidden = !hasSp;
     if (hasSp) {
       const palette = ['#b42857', '#d33c6e', '#e88fac', '#2563eb', '#2f8f6b', '#f59e0b', '#7c3aed', '#0891b2'];
+      const grandTotal = sp.data.reduce((a, b) => a + (Number(b) || 0), 0) || 1;
       supSpendChart = new window.Chart(el.supSpendCanvas.getContext('2d'), {
         type: 'pie',
         data: {
@@ -1629,19 +1698,19 @@ function renderSuppliersCharts(supCharts) {
             data: sp.data,
             backgroundColor: sp.labels.map((_, i) => palette[i % palette.length]),
             borderColor: '#ffffff',
-            borderWidth: 2,
+            borderWidth: pieBorderWidthFor(sp.data),
           }],
         },
+        plugins: [pieSlicePercentPlugin],
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { position: 'right', labels: { boxWidth: 11, font: { size: 11 } } },
+            legend: pieLegendWithPct(grandTotal),
             tooltip: {
               callbacks: {
                 label: ctx => {
-                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0) || 1;
-                  const pct = Math.round((ctx.parsed / total) * 100);
+                  const pct = Math.round((ctx.parsed / grandTotal) * 100);
                   return `${ctx.label}: ${fmtPesoWhole(ctx.parsed)} (${pct}%)`;
                 },
               },
@@ -1744,6 +1813,7 @@ function renderStaffCharts(staffCharts) {
     el.staffRoleCanvas.hidden = !hasBr;
     if (hasBr) {
       const palette = ['#b42857', '#e88fac', '#2563eb', '#2f8f6b', '#f59e0b', '#7c3aed'];
+      const grandTotal = br.data.reduce((a, b) => a + (Number(b) || 0), 0) || 1;
       staffRoleChart = new window.Chart(el.staffRoleCanvas.getContext('2d'), {
         type: 'pie',
         data: {
@@ -1753,19 +1823,19 @@ function renderStaffCharts(staffCharts) {
             data: br.data,
             backgroundColor: br.labels.map((_, i) => palette[i % palette.length]),
             borderColor: '#ffffff',
-            borderWidth: 2,
+            borderWidth: pieBorderWidthFor(br.data),
           }],
         },
+        plugins: [pieSlicePercentPlugin],
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { position: 'right', labels: { boxWidth: 11, font: { size: 11 } } },
+            legend: pieLegendWithPct(grandTotal),
             tooltip: {
               callbacks: {
                 label: ctx => {
-                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0) || 1;
-                  const pct = Math.round((ctx.parsed / total) * 100);
+                  const pct = Math.round((ctx.parsed / grandTotal) * 100);
                   return `${ctx.label}: ${fmtNum(ctx.parsed)} (${pct}%)`;
                 },
               },
@@ -1841,11 +1911,26 @@ function renderCurrentReport() {
   const isInventory = state.tab === 'inventory';
   const isSuppliers = state.tab === 'suppliers';
   const isStaff = state.tab === 'staff';
+  const layoutEl = document.querySelector('.report-layout');
+  const workspaceEl = document.querySelector('.report-workspace');
+  const hasSecondaryRail = isInventory || isSuppliers;
+  if (layoutEl) {
+    layoutEl.classList.toggle('is-products', isProducts || isCustomers || isTransactions || isStaff);
+    layoutEl.classList.toggle('is-rail-table', hasSecondaryRail);
+  }
+  if (el.standardTableCard && layoutEl && workspaceEl) {
+    // On Inventory & Suppliers (which have a left-rail alert card), place the table directly under the charts;
+    // on other tabs, span the table full-width underneath both Filters and Charts.
+    if (hasSecondaryRail && el.standardTableCard.parentElement !== workspaceEl) {
+      workspaceEl.appendChild(el.standardTableCard);
+    } else if (!hasSecondaryRail && el.standardTableCard.parentElement !== layoutEl) {
+      layoutEl.appendChild(el.standardTableCard);
+    }
+  }
   if (el.overallWorkspace) el.overallWorkspace.hidden = !isOverall;
   if (el.overallAlertsCard) el.overallAlertsCard.hidden = !isOverall;
   if (el.productsChartsGrid) el.productsChartsGrid.hidden = !isProducts;
   if (el.customersChartsGrid) el.customersChartsGrid.hidden = !isCustomers;
-  if (el.customersEngagementCard) el.customersEngagementCard.hidden = !isCustomers;
   if (el.transactionsChartsSection) el.transactionsChartsSection.hidden = !isTransactions;
   if (el.inventoryChartsGrid) el.inventoryChartsGrid.hidden = !isInventory;
   if (el.inventoryDeadstockCard) el.inventoryDeadstockCard.hidden = !isInventory;
@@ -2038,12 +2123,24 @@ function initPeriodControls() {
       altInput: true,
       altFormat: 'M j, Y',
       locale: { rangeSeparator: ' – ' },
+      onReady(_selectedDates, _dateStr, instance) {
+        enableCalendarDragRange(instance);
+      },
       onOpen() {
         syncCalendarView();
       },
       onChange(dates) {
-        if (dates.length === 1) return; // wait for end date
-        if (dates.length === 2) {
+        if (dates.length === 1) {
+          const single = datePicker.formatDate(dates[0], 'Y-m-d');
+          state.filters.from = single;
+          state.filters.to = single;
+          state.filters.year = '';
+          state.filters.quarter = '';
+          state.filters.month = '';
+          el.filterYear.value = '';
+          el.filterQuarter.value = '';
+          el.filterMonth.value = '';
+        } else if (dates.length === 2) {
           state.filters.from = datePicker.formatDate(dates[0], 'Y-m-d');
           state.filters.to = datePicker.formatDate(dates[1], 'Y-m-d');
           state.filters.year = '';
@@ -2052,6 +2149,9 @@ function initPeriodControls() {
           el.filterYear.value = '';
           el.filterQuarter.value = '';
           el.filterMonth.value = '';
+          if (state.filters.from === state.filters.to && datePicker.altInput) {
+            datePicker.altInput.value = datePicker.formatDate(dates[0], 'M j, Y');
+          }
         } else {
           state.filters.from = '';
           state.filters.to = '';

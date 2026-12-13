@@ -771,6 +771,8 @@ function renderBody() {
       const statusLower = String(item.deliveryStatus || '').toLowerCase();
       if (statusLower === 'cancelled' || statusLower === 'canceled') {
         tr.classList.add('row-cancelled');
+      } else if (statusLower === 'delivered') {
+        tr.classList.add('row-delivered');
       } else {
         const days = getDaysInTransit(item);
         if (days !== null && days > DELAYED_SHIPMENT_DAYS) {

@@ -574,6 +574,18 @@ h1, h2, h3, p { margin: 0; }
 .copy-btn:hover { background: var(--band-bg); color: var(--accent); }
 .copy-btn.is-copied { background: var(--success-soft); color: var(--success); border-color: #86efac; }
 
+/* ---------- 2. Sales Line + Category Pie Charts Row ---------- */
+.row-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: stretch;
+}
+
+@media (min-width: 1024px) {
+  .row-charts { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+}
+
 /* ---------- 3. Bottom 2x2 Widgets ---------- */
 .row-widgets {
   display: grid;

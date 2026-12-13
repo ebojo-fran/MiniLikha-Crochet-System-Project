@@ -141,7 +141,7 @@
               <div class="filter-field" id="wrap-sort" hidden>
                 <label for="filter-sort">Sort By</label>
                 <select id="filter-sort" class="control">
-                  <option value="revenue">Highest Revenue</option>
+                  <option value="revenue">Highest Sales</option>
                   <option value="units">Most Units Sold</option>
                   <option value="rating">Highest Rated</option>
                   <option value="wishlisted">Most Wishlisted</option>
@@ -161,16 +161,6 @@
             <span class="table-count" id="overall-alerts-count">0 items</span>
           </div>
           <ul id="overall-alerts-list" class="overall-alerts-list"></ul>
-        </section>
-
-        <!-- Customer Engagement Summary (shown below Filters on Customers tab) -->
-        <section class="card card--rail" id="customers-engagement-card" aria-labelledby="customers-engagement-title" hidden>
-          <div class="card-head card-head--band">
-            <h2 id="customers-engagement-title">Engagement Summary</h2>
-            <span class="table-count" id="customers-engagement-count">0 leads</span>
-          </div>
-          <div id="customers-engagement-stats" class="cust-engagement-stats"></div>
-          <ul id="customers-engagement-list" class="overall-alerts-list"></ul>
         </section>
 
         <!-- Dead / Slow-Moving Stock Callout (shown below Filters on Inventory tab) -->
@@ -208,7 +198,7 @@
               <div class="card-head">
                 <div>
                   <h2 id="overall-trend-title">Sales &amp; Order Trend</h2>
-                  <p class="card-sub" id="overall-trend-subtitle">Revenue and order volume over the selected period</p>
+                  <p class="card-sub" id="overall-trend-subtitle">Sales and order volume over the selected period</p>
                 </div>
               </div>
               <div class="chart-stage overall-chart-stage">
@@ -250,7 +240,7 @@
                   <tr>
                     <th>Product</th>
                     <th class="num">Units Sold</th>
-                    <th class="num">Revenue</th>
+                    <th class="num">Sales</th>
                     <th class="num">Stock on Hand</th>
                     <th class="center">Avg Rating</th>
                   </tr>
@@ -269,7 +259,7 @@
             <div class="card-head">
               <div>
                 <h2 id="prod-comp-title">Top 5 vs. Slow-Moving Products</h2>
-                <p class="card-sub" id="prod-comp-subtitle">Highest-revenue designs (rose) vs. lowest-moving items (amber)</p>
+                <p class="card-sub" id="prod-comp-subtitle">Highest-sales designs (rose) vs. lowest-moving items (amber)</p>
               </div>
             </div>
             <div class="chart-stage overall-chart-stage">
@@ -282,7 +272,7 @@
             <div class="card-head">
               <div>
                 <h2 id="prod-cat-title">Sales by Category</h2>
-                <p class="card-sub" id="prod-cat-subtitle">Revenue and unit share across crochet categories</p>
+                <p class="card-sub" id="prod-cat-subtitle">Sales and unit share across crochet categories</p>
               </div>
             </div>
             <div class="chart-stage overall-chart-stage">
@@ -328,7 +318,7 @@
               <div class="card-head">
                 <div>
                   <h2 id="tx-pm-title">Sales &amp; Orders by Payment Method</h2>
-                  <p class="card-sub" id="tx-pm-subtitle">Revenue share across GCash, COD, Maya, and Bank Transfer</p>
+                  <p class="card-sub" id="tx-pm-subtitle">Sales share across GCash, COD, Maya, and Bank Transfer</p>
                 </div>
               </div>
               <div class="chart-stage overall-chart-stage">
@@ -465,32 +455,32 @@
             <p class="chart-empty" id="chart-empty" hidden>No data available for the selected filters.</p>
           </div>
         </section>
-
-        <!-- Full Data Table Card (Individual Section Tabs) -->
-        <section class="card card--table" id="standard-table-card" aria-labelledby="table-title">
-          <div class="card-head card-head--band">
-            <div>
-              <h2 id="table-title">Products Report</h2>
-            </div>
-            <div class="table-head-right">
-              <div class="pie-toggle no-print" id="inv-table-toggle" role="tablist" aria-label="Inventory stock view" hidden>
-                <button type="button" class="pie-chip is-active" data-inv-type="All" aria-pressed="true">All</button>
-                <button type="button" class="pie-chip" data-inv-type="Raw Materials" aria-pressed="false">Raw Materials</button>
-                <button type="button" class="pie-chip" data-inv-type="Finished Goods" aria-pressed="false">Finished Products</button>
-              </div>
-              <span class="table-count" id="table-count">0 records</span>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table class="report-table" id="report-table">
-              <thead id="table-head"></thead>
-              <tbody id="table-body">
-                <tr><td class="empty-cell">Loading report data…</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
       </div>
+
+      <!-- Full-Width Data Table Card (Spans below Filters + Charts) -->
+      <section class="card card--table" id="standard-table-card" aria-labelledby="table-title">
+        <div class="card-head card-head--band">
+          <div>
+            <h2 id="table-title">Products Report</h2>
+          </div>
+          <div class="table-head-right">
+            <div class="pie-toggle no-print" id="inv-table-toggle" role="tablist" aria-label="Inventory stock view" hidden>
+              <button type="button" class="pie-chip is-active" data-inv-type="All" aria-pressed="true">All</button>
+              <button type="button" class="pie-chip" data-inv-type="Raw Materials" aria-pressed="false">Raw Materials</button>
+              <button type="button" class="pie-chip" data-inv-type="Finished Goods" aria-pressed="false">Finished Products</button>
+            </div>
+            <span class="table-count" id="table-count">0 records</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="report-table" id="report-table">
+            <thead id="table-head"></thead>
+            <tbody id="table-body">
+              <tr><td class="empty-cell">Loading report data…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   </main>
 

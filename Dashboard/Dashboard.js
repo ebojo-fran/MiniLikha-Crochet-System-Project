@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient.js';
+import { enableCalendarDragRange } from '../lib/dateRangeDrag.js';
 
 /* =========================================================================
    MiniLikha Real-Time Operational Dashboard
@@ -32,6 +33,7 @@ const state = {
 };
 
 let weekChart = null;
+let categoryPieChart = null;
 let datePicker = null;
 const $ = (id) => document.getElementById(id);
 
@@ -415,15 +417,15 @@ function renderKpis(stockAlerts, filteredTxs) {
     delayedCount > 0 ? `${delayedCount} delayed (> ${DELAYED_SHIPMENT_DAYS} days)` : 'All parcels on schedule'
   );
 
-  // 3. Today's Sales Revenue (default) vs. Applied Filter Sales Revenue
+  // 3. Today's Sales (default) vs. Applied Filter Sales
   const salesCard = $('kpi-today-sales');
   const activeOrders = filteredTxs.filter(t => !CANCELLED_STATUSES.has(t.statusLower));
   const totalRev = activeOrders.reduce((s, t) => s + t.total, 0);
   if (isTodayMode) {
-    if (salesCard) salesCard.querySelector('.kpi-label').textContent = "Today's Sales Revenue";
+    if (salesCard) salesCard.querySelector('.kpi-label').textContent = "Today's Sales";
     setKpi('kpi-today-sales', fmtPesoWhole(totalRev), `${activeOrders.length} active ${activeOrders.length === 1 ? 'order' : 'orders'} today`);
   } else {
-    if (salesCard) salesCard.querySelector('.kpi-label').textContent = hasSpecificFilter ? 'Sales Revenue (Filtered)' : 'Total Sales Revenue';
+    if (salesCard) salesCard.querySelector('.kpi-label').textContent = hasSpecificFilter ? 'Sales (Filtered)' : 'Total Sales';
     setKpi('kpi-today-sales', fmtPesoWhole(totalRev), `${activeOrders.length} active ${activeOrders.length === 1 ? 'order' : 'orders'}${hasSpecificFilter ? ' in filter' : ' (All Time)'}`);
   }
 
@@ -550,7 +552,7 @@ function renderLast7DaysChart(filteredTxs) {
   if (state.appliedMode === 'today') {
     // Default: This Week (Last 7 Days) Sales line chart
     if (titleEl) titleEl.textContent = 'Sales (This Week)';
-    if (subEl) subEl.textContent = 'Daily sales revenue over the last 7 days';
+    if (subEl) subEl.textContent = 'Daily sales over the last 7 days';
     const days = [];
     const now = new Date();
     for (let i = 6; i >= 0; i--) {
@@ -578,7 +580,7 @@ function renderLast7DaysChart(filteredTxs) {
   } else if (!state.filters.year && !state.filters.month && !state.filters.from) {
     // All Years applied: 2023–2026 per month (Jan – Dec) multi-year line comparison
     if (titleEl) titleEl.textContent = 'Sales (2023 – 2026)';
-    if (subEl) subEl.textContent = 'Monthly sales revenue per year (Jan – Dec)';
+    if (subEl) subEl.textContent = 'Monthly sales per year (Jan – Dec)';
     const monthsShort = MONTHS.map(m => m.slice(0, 3));
     const yearsAsc = ['2023', '2024', '2025', '2026'];
     const yearColors = {
@@ -611,7 +613,7 @@ function renderLast7DaysChart(filteredTxs) {
   } else if (state.filters.year && !state.filters.month && !state.filters.from) {
     // Specific Year applied: Jan – Dec monthly line
     if (titleEl) titleEl.textContent = `Sales (${state.filters.year})`;
-    if (subEl) subEl.textContent = `Monthly sales revenue in ${state.filters.year}`;
+    if (subEl) subEl.textContent = `Monthly sales in ${state.filters.year}`;
     const monthsShort = MONTHS.map(m => m.slice(0, 3));
     const revArr = new Array(12).fill(0);
     filteredTxs.forEach(t => {
@@ -632,10 +634,76 @@ function renderLast7DaysChart(filteredTxs) {
       pointRadius: 4,
       pointBackgroundColor: '#b42857',
     }];
+  } else if (state.filters.from && state.filters.to) {
+    const startMs = new Date(`${state.filters.from}T00:00:00`).getTime();
+    const endMs = new Date(`${state.filters.to}T00:00:00`).getTime();
+    const spanDays = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+
+    if (spanDays <= 14) {
+      // Single day or whole week (<= 14 days): show every day in the selected range
+      const dayKeys = [];
+      for (let i = 0; i < spanDays; i++) {
+        dayKeys.push(toManilaDateStr(new Date(startMs + i * 86400000).toISOString()));
+      }
+      const revByDay = new Map(dayKeys.map(d => [d, 0]));
+      filteredTxs.forEach(t => {
+        if (CANCELLED_STATUSES.has(t.statusLower) || !revByDay.has(t.dateStr)) return;
+        revByDay.set(t.dateStr, revByDay.get(t.dateStr) + t.total);
+      });
+      if (titleEl) {
+        titleEl.textContent = spanDays === 1
+          ? `Sales (${formatShortDate(state.filters.from)})`
+          : `Sales (${formatShortDate(state.filters.from)} – ${formatShortDate(state.filters.to)})`;
+      }
+      if (subEl) {
+        subEl.textContent = spanDays === 1
+          ? 'Daily sales for the selected date'
+          : `Daily sales across the selected ${spanDays}-day range`;
+      }
+      labels = dayKeys.map(formatShortDate);
+      datasets = [{
+        label: 'Sales (₱)',
+        data: dayKeys.map(d => Math.round(revByDay.get(d))),
+        borderColor: '#b42857',
+        backgroundColor: 'rgba(180, 40, 87, 0.12)',
+        borderWidth: 2.5,
+        fill: true,
+        tension: 0.32,
+        pointRadius: 4,
+        pointBackgroundColor: '#b42857',
+      }];
+    } else {
+      // Wider custom range (> 14 days): weekly Sales line
+      if (titleEl) titleEl.textContent = 'Sales (Weekly)';
+      if (subEl) subEl.textContent = 'Weekly sales for the applied date range';
+      const byWeek = new Map();
+      filteredTxs.forEach(t => {
+        if (CANCELLED_STATUSES.has(t.statusLower) || !t.dateStr) return;
+        const d = new Date(`${t.dateStr}T00:00:00`);
+        if (Number.isNaN(d.getTime())) return;
+        const wkStart = new Date(d);
+        wkStart.setDate(d.getDate() - d.getDay());
+        const key = wkStart.toISOString().slice(0, 10);
+        byWeek.set(key, (byWeek.get(key) || 0) + t.total);
+      });
+      const keys = [...byWeek.keys()].sort();
+      labels = keys.map(k => `Wk ${formatShortDate(k)}`);
+      datasets = [{
+        label: 'Sales (₱)',
+        data: keys.map(k => Math.round(byWeek.get(k))),
+        borderColor: '#b42857',
+        backgroundColor: 'rgba(180, 40, 87, 0.12)',
+        borderWidth: 2.5,
+        fill: true,
+        tension: 0.32,
+        pointRadius: 4,
+        pointBackgroundColor: '#b42857',
+      }];
+    }
   } else {
-    // Month or custom Date Range applied: weekly Sales line
+    // Specific Month applied: weekly Sales line
     if (titleEl) titleEl.textContent = 'Sales (Weekly)';
-    if (subEl) subEl.textContent = 'Weekly sales revenue for the applied filter';
+    if (subEl) subEl.textContent = 'Weekly sales for the applied filter';
     const byWeek = new Map();
     filteredTxs.forEach(t => {
       if (CANCELLED_STATUSES.has(t.statusLower) || !t.dateStr) return;
@@ -688,6 +756,128 @@ function renderLast7DaysChart(filteredTxs) {
           ticks: { callback: v => '₱' + Math.round(Number(v)).toLocaleString('en-PH'), font: { size: 11 } },
         },
         x: { grid: { display: false }, ticks: { font: { size: 11 } } },
+      },
+    },
+  });
+}
+
+const pieSlicePercentPlugin = {
+  id: 'pieSlicePercent',
+  afterDatasetsDraw(chart) {
+    const { ctx, data } = chart;
+    const meta = chart.getDatasetMeta(0);
+    if (!meta || !meta.data || !meta.data.length) return;
+    const values = data.datasets[0]?.data || [];
+    const total = values.reduce((s, v) => s + (Number(v) || 0), 0);
+    if (total <= 0) return;
+    const nonZeroCount = values.filter(v => Number(v) > 0).length;
+
+    ctx.save();
+    ctx.font = nonZeroCount === 1 ? '700 14px Poppins, sans-serif' : '600 11px Poppins, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    meta.data.forEach((arc, idx) => {
+      const val = Number(values[idx]) || 0;
+      if (val <= 0) return;
+      const pct = Math.round((val / total) * 100);
+      if (nonZeroCount > 1 && pct < 4) return;
+      if (nonZeroCount === 1) {
+        ctx.fillText('100%', arc.x, arc.y);
+      } else {
+        const angle = (arc.startAngle + arc.endAngle) / 2;
+        const radius = arc.innerRadius + (arc.outerRadius - arc.innerRadius) * 0.62;
+        ctx.fillText(`${pct}%`, arc.x + Math.cos(angle) * radius, arc.y + Math.sin(angle) * radius);
+      }
+    });
+    ctx.restore();
+  },
+};
+
+function renderCategoryPieChart(filteredTxs) {
+  if (categoryPieChart) { categoryPieChart.destroy(); categoryPieChart = null; }
+  const canvas = $('cat-pie-chart');
+  const emptyEl = $('cat-pie-empty');
+  const subEl = $('cat-pie-sub');
+  if (!canvas || typeof window.Chart === 'undefined') return;
+
+  const prodById = new Map(state.products.map(p => [String(p.product_id), p]));
+  const catSales = new Map();
+
+  filteredTxs.forEach(tx => {
+    if (CANCELLED_STATUSES.has(tx.statusLower)) return;
+    tx.items.forEach(it => {
+      const cat = prodById.get(it.productId)?.product_category || 'Uncategorized';
+      catSales.set(cat, (catSales.get(cat) || 0) + (Number(it.subtotal) || 0));
+    });
+  });
+
+  if (subEl) {
+    subEl.textContent = state.appliedMode === 'today'
+      ? "Today's sales share by crochet category"
+      : 'Sales share by crochet category (filtered)';
+  }
+
+  const entries = [...catSales.entries()]
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1]);
+
+  const hasData = entries.length > 0;
+  emptyEl.hidden = hasData;
+  canvas.hidden = !hasData;
+  if (!hasData) return;
+
+  const palette = ['#b42857', '#d33c6e', '#e88fac', '#2563eb', '#2f8f6b', '#f59e0b', '#7c3aed', '#0891b2'];
+  const labels = entries.map(([k]) => k);
+  const data = entries.map(([, v]) => Math.round(v));
+  const grandTotal = data.reduce((s, v) => s + v, 0) || 1;
+
+  categoryPieChart = new window.Chart(canvas.getContext('2d'), {
+    type: 'pie',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: labels.map((_, i) => palette[i % palette.length]),
+        borderColor: '#ffffff',
+        borderWidth: data.filter(v => Number(v) > 0).length > 1 ? 2 : 0,
+      }],
+    },
+    plugins: [pieSlicePercentPlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: {
+            boxWidth: 11,
+            font: { size: 11 },
+            generateLabels(chart) {
+              const ds = chart.data.datasets[0];
+              return chart.data.labels.map((lbl, i) => {
+                const pct = Math.round(((Number(ds.data[i]) || 0) / grandTotal) * 100);
+                return {
+                  text: `${lbl} (${pct}%)`,
+                  fillStyle: ds.backgroundColor[i],
+                  strokeStyle: '#ffffff',
+                  lineWidth: 1,
+                  hidden: !chart.getDataVisibility(i),
+                  index: i,
+                };
+              });
+            },
+          },
+        },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              const pct = Math.round(((Number(ctx.parsed) || 0) / grandTotal) * 100);
+              return `${ctx.label}: ${fmtPesoWhole(ctx.parsed)} (${pct}%)`;
+            },
+          },
+        },
       },
     },
   });
@@ -829,6 +1019,7 @@ function renderAll() {
   renderOrdersQueue();
   renderActiveShipments(state.appliedMode === 'today' ? state.transactions : filteredTxs);
   renderLast7DaysChart(filteredTxs);
+  renderCategoryPieChart(filteredTxs);
   renderTopProducts(stockAlerts.stockByProduct, filteredTxs);
   renderTopCustomers(filteredTxs);
   renderAlertsFeed(stockAlerts);
@@ -922,10 +1113,22 @@ if (typeof window.flatpickr === 'function' && $('date-range')) {
     altInput: true,
     altFormat: 'M j, Y',
     locale: { rangeSeparator: ' – ' },
+    onReady(_selectedDates, _dateStr, instance) {
+      enableCalendarDragRange(instance);
+    },
     onOpen() { syncCalendarView(); },
     onChange(dates) {
-      if (dates.length === 1) return;
-      if (dates.length === 2) {
+      if (dates.length === 1) {
+        const single = datePicker.formatDate(dates[0], 'Y-m-d');
+        state.draftFilters.from = single;
+        state.draftFilters.to = single;
+        state.draftFilters.year = '';
+        state.draftFilters.quarter = '';
+        state.draftFilters.month = '';
+        $('f-year').value = '';
+        $('f-quarter').value = '';
+        $('f-month').value = '';
+      } else if (dates.length === 2) {
         state.draftFilters.from = datePicker.formatDate(dates[0], 'Y-m-d');
         state.draftFilters.to = datePicker.formatDate(dates[1], 'Y-m-d');
         state.draftFilters.year = '';
@@ -934,9 +1137,18 @@ if (typeof window.flatpickr === 'function' && $('date-range')) {
         $('f-year').value = '';
         $('f-quarter').value = '';
         $('f-month').value = '';
+        if (state.draftFilters.from === state.draftFilters.to && datePicker.altInput) {
+          datePicker.altInput.value = datePicker.formatDate(dates[0], 'M j, Y');
+        }
       } else {
         state.draftFilters.from = '';
         state.draftFilters.to = '';
+      }
+      // Immediately reflect selected date / dragged week on Dashboard
+      if (state.draftFilters.from && state.draftFilters.to) {
+        state.filters = { ...state.draftFilters };
+        state.appliedMode = 'filtered';
+        renderAll();
       }
     },
   });

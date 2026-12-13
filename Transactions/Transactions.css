@@ -287,6 +287,15 @@ body {
 .sales-table tbody tr.row-cancelled td:first-child {
   box-shadow: inset 3px 0 0 #dc2626;
 }
+.sales-table tbody tr.row-delivered {
+  background-color: #f0fdf4;
+}
+.sales-table tbody tr.row-delivered:hover {
+  background-color: #dcfce7;
+}
+.sales-table tbody tr.row-delivered td:first-child {
+  box-shadow: inset 3px 0 0 #16a34a;
+}
 .sales-table tbody tr.mat-group-start td {
   border-top: 2px solid #f0d5e2;
 }
