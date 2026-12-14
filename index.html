@@ -45,31 +45,59 @@
           <button type="button" class="link" id="forgot">Forgot Password?</button>
         </form>
 
-        <section id="step-questions" hidden>
+        <!-- Step 1: Forgot Password — Enter Email to Send OTP -->
+        <section id="step-forgot-email" hidden>
           <button type="button" class="back" data-back="login"><svg fill="none" stroke="currentColor"><use href="#i-back"/></svg>Back</button>
           <div class="heading">
-            <p class="title">Answer security questions</p>
-            <p class="subtitle">Answer all five questions to verify that this account belongs to you.</p>
+            <p class="title">Forgot Password</p>
+            <p class="subtitle">Enter your email address and we'll send you a verification code via Supabase.</p>
           </div>
-          <form id="questions-form" class="stack-35">
-            <div class="demo" id="demo">Demo answers: <span id="demo-answers"></span></div>
-            <p class="error" id="questions-error" hidden></p>
-            <button type="submit" class="btn btn-primary" id="verify" disabled>Verify Answers</button>
+          <form id="forgot-email-form" class="stack-4">
+            <div>
+              <label class="label" for="recovery-email">Email Address</label>
+              <div class="field">
+                <svg class="field-icon" fill="none" stroke="currentColor"><use href="#i-mail"/></svg>
+                <input class="input has-icon" id="recovery-email" type="email" placeholder="Enter your email" required>
+              </div>
+            </div>
+            <p class="error" id="forgot-email-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary" id="send-otp-btn">Send OTP Code</button>
           </form>
         </section>
 
-        <section id="step-choice" class="choice" hidden>
-          <span class="badge"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg></span>
-          <p class="title">Identity verified</p>
-          <p class="subtitle">Your account has been verified. You may update your password or continue to MiniLikha.</p>
-          <div class="stack-3">
-            <button type="button" class="btn btn-primary" id="to-password">Change Password</button>
-            <button type="button" class="btn btn-outline" id="to-dashboard">Proceed to Dashboard</button>
+        <!-- Step 2: Verify OTP Code -->
+        <section id="step-otp" hidden>
+          <button type="button" class="back" data-back="forgot-email"><svg fill="none" stroke="currentColor"><use href="#i-back"/></svg>Back</button>
+          <div class="heading">
+            <p class="title">Enter Verification Code</p>
+            <p class="subtitle">We sent a recovery code to <strong id="otp-target-email">your email</strong>.</p>
           </div>
+          <form id="otp-form" class="stack-4">
+            <div>
+              <label class="label" for="otp-code">Verification Code</label>
+              <div class="field">
+                <input
+                  class="input"
+                  id="otp-code"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  maxlength="10"
+                  placeholder="Enter verification code"
+                  style="letter-spacing:0.18em;text-align:center;font-weight:600;"
+                  required
+                >
+              </div>
+            </div>
+            <p class="error" id="otp-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary" id="verify-otp-btn" disabled>Verify Code</button>
+            <button type="button" class="link" id="resend-otp-btn">Didn't receive the code? Resend OTP</button>
+          </form>
         </section>
 
+        <!-- Step 3: Set New Password -->
         <section id="step-password" hidden>
-          <button type="button" class="back" data-back="choice"><svg fill="none" stroke="currentColor"><use href="#i-back"/></svg>Back</button>
+          <button type="button" class="back" data-back="login"><svg fill="none" stroke="currentColor"><use href="#i-back"/></svg>Back to Login</button>
           <div class="heading">
             <p class="title">Create a new password</p>
             <p class="subtitle">Choose a strong password that you have not used before.</p>
@@ -96,7 +124,7 @@
               </div>
             </div>
             <p class="error" id="password-error" hidden></p>
-            <button type="submit" class="btn btn-primary" id="save" disabled>Save Password &amp; Continue</button>
+            <button type="submit" class="btn btn-primary" id="save" disabled>Reset Password</button>
           </form>
         </section>
       </div>

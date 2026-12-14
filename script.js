@@ -8,14 +8,6 @@ import {
   verifyPassword,
 } from "./lib/authSession.js";
 
-const defaultSecurityQuestions = [
-  { question: "What is your favorite color?", answer: "pink" },
-  { question: "What is your pet's name?", answer: "mochi" },
-  { question: "What city were you born in?", answer: "bacolod" },
-  { question: "What is your favorite food?", answer: "pasta" },
-  { question: "What was your first school?", answer: "central" },
-];
-
 const passwordRequirements = [
   { label: "Minimum of 8 characters", test: (v) => v.length >= 8 },
   { label: "1 uppercase letter (A–Z)", test: (v) => /[A-Z]/.test(v) },
@@ -28,11 +20,15 @@ const $ = (id) => document.getElementById(id);
 const emailInput = $("email");
 const passwordInput = $("password");
 const loginSubmit = $("login-submit");
+const recoveryEmailInput = $("recovery-email");
+const sendOtpBtn = $("send-otp-btn");
+const otpInput = $("otp-code");
+const verifyOtpBtn = $("verify-otp-btn");
+const resendOtpBtn = $("resend-otp-btn");
 const newPassword = $("new-password");
 const confirmPassword = $("confirm-password");
 
-let activeSecurityQuestions = defaultSecurityQuestions;
-let answerInputs = [];
+let recoveryEmail = "";
 let recoveryStaff = null;
 
 function showError(id, message) {
@@ -43,44 +39,15 @@ function showError(id, message) {
 }
 
 function showStep(step) {
-  ["login", "questions", "choice", "password"].forEach((name) => {
-    $(`step-${name}`).hidden = name !== step;
+  ["login", "forgot-email", "otp", "password"].forEach((name) => {
+    const section = $(`step-${name}`);
+    if (section) section.hidden = name !== step;
   });
   $("brand").classList.toggle("compact", step !== "login");
-  if (step === "questions" && answerInputs[0]) answerInputs[0].focus();
+  if (step === "forgot-email" && recoveryEmailInput) recoveryEmailInput.focus();
+  if (step === "otp" && otpInput) otpInput.focus();
+  if (step === "password" && newPassword) newPassword.focus();
 }
-
-function renderSecurityQuestions(questions, isDemo) {
-  const form = $("questions-form");
-  form.querySelectorAll(".sq-row").forEach((node) => node.remove());
-
-  activeSecurityQuestions = questions;
-  answerInputs = questions.map((item, index) => {
-    const row = document.createElement("div");
-    row.className = "sq-row";
-    const label = document.createElement("label");
-    const input = document.createElement("input");
-    label.className = "label small";
-    label.htmlFor = input.id = `security-answer-${index}`;
-    label.textContent = `${index + 1}. ${item.question}`;
-    input.className = "input";
-    input.type = "text";
-    input.required = true;
-    input.addEventListener("input", () => {
-      showError("questions-error", "");
-      $("verify").disabled = answerInputs.some((a) => !a.value.trim());
-    });
-    row.append(label, input);
-    $("demo").before(row);
-    return input;
-  });
-
-  $("demo").hidden = !isDemo;
-  $("demo-answers").textContent = isDemo ? questions.map((item) => item.answer).join(", ") : "";
-  $("verify").disabled = true;
-}
-
-renderSecurityQuestions(defaultSecurityQuestions, true);
 
 async function completeSignIn(staff) {
   const historyRow = await recordLoginHistory({
@@ -94,6 +61,7 @@ async function completeSignIn(staff) {
     full_name: staff.full_name ?? "",
     email: staff.email,
     position: staff.position ?? "",
+    staff_image: staff.staff_image ?? null,
     login_id: historyRow?.login_id ?? null,
     logged_in_at: historyRow?.logged_in_at ?? new Date().toISOString(),
   });
@@ -123,6 +91,15 @@ confirmPassword.addEventListener("input", updatePasswordState);
 
 emailInput.addEventListener("input", () => showError("login-error", ""));
 passwordInput.addEventListener("input", () => showError("login-error", ""));
+recoveryEmailInput.addEventListener("input", () => showError("forgot-email-error", ""));
+
+// Strip any spaces / non-digits when typing or pasting OTP (supports 6–10 digits, e.g. 8-digit Supabase codes)
+otpInput.addEventListener("input", () => {
+  const cleaned = otpInput.value.replace(/\D/g, "").slice(0, 10);
+  if (otpInput.value !== cleaned) otpInput.value = cleaned;
+  verifyOtpBtn.disabled = cleaned.length < 6;
+  showError("otp-error", "");
+});
 
 // Show / hide password
 document.querySelectorAll(".toggle").forEach((button) => {
@@ -135,72 +112,179 @@ document.querySelectorAll(".toggle").forEach((button) => {
   });
 });
 
-// Navigation
+// Back buttons
 document.querySelectorAll("[data-back]").forEach((button) => {
   button.addEventListener("click", () => {
-    if (button.dataset.back === "login") {
-      $("questions-form").reset();
+    const target = button.dataset.back;
+    if (target === "login") {
+      $("forgot-email-form").reset();
+      $("otp-form").reset();
       $("password-form").reset();
-      $("verify").disabled = true;
+      verifyOtpBtn.disabled = true;
       updatePasswordState();
-      showError("questions-error", "");
+      showError("forgot-email-error", "");
+      showError("otp-error", "");
+      showError("password-error", "");
       showError("login-error", "");
     }
-    showStep(button.dataset.back);
+    showStep(target);
   });
 });
 
-$("forgot").addEventListener("click", async () => {
-  const email = emailInput.value.trim();
+// Open Forgot Password (Step 1: Email)
+$("forgot").addEventListener("click", () => {
   showError("login-error", "");
-  if (!email) {
-    showError("login-error", "Enter your email address first to recover your account.");
-    emailInput.focus();
+  showError("forgot-email-error", "");
+  recoveryEmailInput.value = emailInput.value.trim();
+  showStep("forgot-email");
+});
+
+// Step 1: Send recovery OTP via Supabase Auth
+async function sendRecoveryOtp(targetEmail, buttonEl, errorId) {
+  const cleanEmail = targetEmail.trim();
+  if (!cleanEmail) {
+    showError(errorId, "Please enter your email address.");
+    return false;
+  }
+
+  buttonEl.disabled = true;
+  const prevLabel = buttonEl.textContent;
+  buttonEl.textContent = "Sending...";
+  showError(errorId, "");
+
+  try {
+    // Look up matching staff record (best-effort so staff_management password_hash stays synced too)
+    try {
+      recoveryStaff = await findStaffByEmail(cleanEmail);
+    } catch {
+      recoveryStaff = null;
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+    if (error) {
+      showError(errorId, error.message);
+      return false;
+    }
+
+    recoveryEmail = cleanEmail;
+    $("otp-target-email").textContent = cleanEmail;
+    otpInput.value = "";
+    verifyOtpBtn.disabled = true;
+    showError("otp-error", "");
+    return true;
+  } catch (err) {
+    console.error("Send OTP failed:", err);
+    showError(errorId, err.message || "Could not send verification code. Please try again.");
+    return false;
+  } finally {
+    buttonEl.disabled = false;
+    buttonEl.textContent = prevLabel;
+  }
+}
+
+$("forgot-email-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const ok = await sendRecoveryOtp(recoveryEmailInput.value, sendOtpBtn, "forgot-email-error");
+  if (ok) showStep("otp");
+});
+
+resendOtpBtn.addEventListener("click", async () => {
+  if (!recoveryEmail) {
+    showStep("forgot-email");
+    return;
+  }
+  await sendRecoveryOtp(recoveryEmail, resendOtpBtn, "otp-error");
+});
+
+// Step 2: Verify OTP via Supabase Auth
+$("otp-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const cleanToken = otpInput.value.replace(/\D/g, "");
+  if (cleanToken.length < 6) {
+    showError("otp-error", "Please enter the full verification code from your email.");
     return;
   }
 
+  verifyOtpBtn.disabled = true;
+  verifyOtpBtn.textContent = "Verifying...";
+  showError("otp-error", "");
+
   try {
-    const staff = await findStaffByEmail(email);
-    if (!staff) {
-      showError("login-error", "No staff account found with that email address.");
+    const { error } = await supabase.auth.verifyOtp({
+      email: recoveryEmail.trim(),
+      token: cleanToken,
+      type: "recovery",
+    });
+
+    if (error) {
+      showError("otp-error", error.message);
       return;
     }
-    recoveryStaff = staff;
-    const dbQuestions = Array.isArray(staff.security_questions)
-      ? staff.security_questions.filter((q) => q && q.question && q.answer)
-      : [];
-    if (dbQuestions.length > 0) {
-      renderSecurityQuestions(dbQuestions, false);
-    } else {
-      renderSecurityQuestions(defaultSecurityQuestions, true);
-    }
-    showStep("questions");
+
+    $("password-form").reset();
+    updatePasswordState();
+    showStep("password");
   } catch (err) {
-    console.error("Account lookup failed:", err);
-    showError("login-error", "Could not verify account right now. Please try again.");
+    console.error("OTP verification failed:", err);
+    showError("otp-error", err.message || "Invalid or expired verification code. Please try again.");
+  } finally {
+    verifyOtpBtn.disabled = otpInput.value.replace(/\D/g, "").length < 6;
+    verifyOtpBtn.textContent = "Verify Code";
   }
 });
 
-$("to-password").addEventListener("click", () => showStep("password"));
+// Step 3: Save new password (Supabase Auth + staff_management sync)
+$("password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!allRequirementsMet()) return showError("password-error", "Please meet all five password requirements.");
+  if (newPassword.value !== confirmPassword.value) return showError("password-error", "The passwords do not match.");
 
-$("to-dashboard").addEventListener("click", async () => {
-  if (!recoveryStaff) {
-    showStep("login");
-    return;
-  }
-  const btn = $("to-dashboard");
-  btn.disabled = true;
+  const saveBtn = $("save");
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Updating...";
+  showError("password-error", "");
+
   try {
-    await completeSignIn(recoveryStaff);
-  } catch (err) {
-    console.error("Failed to sign in:", err);
-    btn.disabled = false;
+    const { error: authError } = await supabase.auth.updateUser({
+      password: newPassword.value,
+    });
+    if (authError) {
+      showError("password-error", authError.message);
+      return;
+    }
+
+    // Keep staff_management.password_hash in sync for staff login
+    if (recoveryStaff && recoveryStaff.staff_id != null) {
+      const hashed = await hashPassword(newPassword.value);
+      const { error: staffErr } = await supabase
+        .from(STAFF_TABLE)
+        .update({
+          password_hash: hashed,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("staff_id", recoveryStaff.staff_id);
+      if (staffErr) console.warn("Staff password_hash sync warning:", staffErr.message);
+    }
+
+    alert("Password updated successfully! You can now log in.");
+    emailInput.value = recoveryEmail;
+    passwordInput.value = "";
+    $("forgot-email-form").reset();
+    $("otp-form").reset();
+    $("password-form").reset();
+    updatePasswordState();
     showStep("login");
-    showError("login-error", "Could not complete sign in. Please try again.");
+    passwordInput.focus();
+  } catch (err) {
+    console.error("Password update failed:", err);
+    showError("password-error", err.message || "Could not update password. Please try again.");
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = "Reset Password";
   }
 });
 
-// Form submissions
+// Login Form Submission
 $("step-login").addEventListener("submit", async (event) => {
   event.preventDefault();
   const email = emailInput.value.trim();
@@ -240,47 +324,5 @@ $("step-login").addEventListener("submit", async (event) => {
   } finally {
     loginSubmit.disabled = false;
     loginSubmit.textContent = "Sign In";
-  }
-});
-
-$("questions-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const match = activeSecurityQuestions.every(
-    (item, i) => answerInputs[i].value.trim().toLocaleLowerCase() === String(item.answer).trim().toLocaleLowerCase()
-  );
-  if (!match) return showError("questions-error", "One or more answers are incorrect. Please try again.");
-  showError("questions-error", "");
-  showStep("choice");
-});
-
-$("password-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!allRequirementsMet()) return showError("password-error", "Please meet all five password requirements.");
-  if (newPassword.value !== confirmPassword.value) return showError("password-error", "The passwords do not match.");
-  if (!recoveryStaff) return showStep("login");
-
-  const saveBtn = $("save");
-  saveBtn.disabled = true;
-  saveBtn.textContent = "Saving...";
-  showError("password-error", "");
-
-  try {
-    const hashed = await hashPassword(newPassword.value);
-    const { error } = await supabase
-      .from(STAFF_TABLE)
-      .update({
-        password_hash: hashed,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("staff_id", recoveryStaff.staff_id);
-
-    if (error) throw error;
-    recoveryStaff.password_hash = hashed;
-    await completeSignIn(recoveryStaff);
-  } catch (err) {
-    console.error("Password update failed:", err);
-    showError("password-error", "Could not update password. Please try again.");
-    saveBtn.disabled = false;
-    saveBtn.textContent = "Save Password & Continue";
   }
 });
