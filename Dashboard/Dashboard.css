@@ -249,10 +249,7 @@ h1, h2, h3, p { margin: 0; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 1024px) {
-  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (min-width: 1280px) {
-  .kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 .card {
@@ -279,6 +276,7 @@ h1, h2, h3, p { margin: 0; }
 .kpi--action { border-left-color: #d97706; }
 .kpi--info { border-left-color: #2563eb; }
 .kpi--pink { border-left-color: var(--accent); }
+.kpi--pink-soft { border-left-color: #d33c6e; }
 .kpi--warn { border-left-color: #dc2626; }
 .kpi--success { border-left-color: #2f8f6b; }
 

@@ -417,35 +417,26 @@ function renderKpis(stockAlerts, filteredTxs) {
     delayedCount > 0 ? `${delayedCount} delayed (> ${DELAYED_SHIPMENT_DAYS} days)` : 'All parcels on schedule'
   );
 
-  // 3. Today's Sales (default) vs. Applied Filter Sales
+  // 3 & 4. Total Sales (VAT-inclusive) & Sales Excluding VAT (Total Sales / 1.12)
   const salesCard = $('kpi-today-sales');
+  const exVatCard = $('kpi-sales-ex-vat');
   const activeOrders = filteredTxs.filter(t => !CANCELLED_STATUSES.has(t.statusLower));
-  const totalRev = activeOrders.reduce((s, t) => s + t.total, 0);
+  const totalSales = activeOrders.reduce((s, t) => s + t.total, 0);
+  const salesExVat = totalSales / 1.12;
+  const vatIncluded = totalSales - salesExVat;
+  const orderWord = activeOrders.length === 1 ? 'order' : 'orders';
+
   if (isTodayMode) {
-    if (salesCard) salesCard.querySelector('.kpi-label').textContent = "Today's Sales";
-    setKpi('kpi-today-sales', fmtPesoWhole(totalRev), `${activeOrders.length} active ${activeOrders.length === 1 ? 'order' : 'orders'} today`);
+    if (salesCard) salesCard.querySelector('.kpi-label').textContent = "Total Sales (Today)";
+    setKpi('kpi-today-sales', fmtPesoWhole(totalSales), `${activeOrders.length} active ${orderWord} · VAT-incl.`);
+    if (exVatCard) exVatCard.querySelector('.kpi-label').textContent = 'Sales Excluding VAT';
+    setKpi('kpi-sales-ex-vat', fmtPesoWhole(salesExVat), `12% VAT included: ${fmtPesoWhole(vatIncluded)}`);
   } else {
-    if (salesCard) salesCard.querySelector('.kpi-label').textContent = hasSpecificFilter ? 'Sales (Filtered)' : 'Total Sales';
-    setKpi('kpi-today-sales', fmtPesoWhole(totalRev), `${activeOrders.length} active ${activeOrders.length === 1 ? 'order' : 'orders'}${hasSpecificFilter ? ' in filter' : ' (All Time)'}`);
+    if (salesCard) salesCard.querySelector('.kpi-label').textContent = hasSpecificFilter ? 'Total Sales (Filtered)' : 'Total Sales';
+    setKpi('kpi-today-sales', fmtPesoWhole(totalSales), `${activeOrders.length} active ${orderWord}${hasSpecificFilter ? '' : ' · All Time'}`);
+    if (exVatCard) exVatCard.querySelector('.kpi-label').textContent = 'Sales Excluding VAT';
+    setKpi('kpi-sales-ex-vat', fmtPesoWhole(salesExVat), `12% VAT included: ${fmtPesoWhole(vatIncluded)}`);
   }
-
-  // 4. Low / Out-of-Stock Alerts
-  setKpi(
-    'kpi-low-stock',
-    fmtNum(stockAlerts.all.length),
-    `${stockAlerts.productAlerts.length} Products · ${stockAlerts.materialAlerts.length} Materials`
-  );
-
-  // 5. Customers & Store Rating
-  const revCount = state.reviews.length;
-  const avgRating = revCount > 0
-    ? (state.reviews.reduce((s, r) => s + (Number(r.rating) || 0), 0) / revCount).toFixed(1)
-    : '—';
-  setKpi(
-    'kpi-customers-rating',
-    `${fmtNum(state.customers.length)} · ★ ${avgRating}`,
-    `${fmtNum(revCount)} verified customer ${revCount === 1 ? 'review' : 'reviews'}`
-  );
 }
 
 function renderOrdersQueue() {
